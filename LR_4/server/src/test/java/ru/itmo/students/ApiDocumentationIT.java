@@ -54,7 +54,7 @@ class ApiDocumentationIT {
         assertThat(api.at("/components/schemas/StudentPatchRequest/required").isMissingNode()).isTrue();
         var fields = new HashSet<String>();
         collection.at("/get/parameters").forEach(parameter -> fields.add(parameter.get("$ref").asText()));
-        assertThat(fields).hasSize(8);
+        assertThat(fields).hasSize(12);
         assertThat(names(api.at("/components/schemas"))).doesNotContain("UserEntity", "RefreshTokenEntity", "Jwt");
         assertThat(api.toString()).doesNotContain("passwordHash", "token_hash", "password_hash");
         assertThat(api.at("/components/schemas/PaginationResponse/properties/total_pages").isObject()).isTrue();

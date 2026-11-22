@@ -37,6 +37,26 @@ class StudentApiIT {
     @Autowired StudentRepository students;
 
     @Test
+    void allFieldFiltersWorkTogetherForGetAndQuery() throws Exception {
+        settledStudent();
+        String filters = """
+                {"isu":123456,"fio":"ИВАНОВ","group":"M3301","dorm":1,"room":101,
+                 "date":"2026-09-01","isForeigner":true}
+                """;
+        mvc.perform(get("/api/students").param("isu", "123456").param("fio", "ИВАНОВ")
+                .param("date", "2026-09-01").param("notes", "")
+                .param("group", "M3301").param("dorm", "1").param("room", "101").param("isForeigner", "true"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.pagination.total").value(1));
+        mvc.perform(request(HttpMethod.valueOf("QUERY"), "/api/students")
+                .contentType(MediaType.APPLICATION_JSON).content(filters))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.pagination.total").value(1));
+        mvc.perform(get("/api/students").param("isu", "654321"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.pagination.total").value(0));
+        mvc.perform(get("/api/students").param("notes", "НЕСУЩЕСТВУЮЩАЯ ЗАМЕТКА"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.pagination.total").value(0));
+    }
+
+    @Test
     void fullCrudCycleIncludesPutPatchIsuChangeAndDelete() throws Exception {
         mvc.perform(post("/api/students").contentType(MediaType.APPLICATION_JSON).content(body(123456)))
                 .andExpect(status().isCreated()).andExpect(header().string("Location", "/api/students/123456"))

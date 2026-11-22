@@ -2,7 +2,8 @@
   "name": "lr3-static-client-checks",
   "private": true,
   "scripts": {
-    "test:e2e": "playwright test",
+    "test:e2e": "playwright test --config tests/angular/playwright.config.cjs",
+    "test:legacy": "playwright test --config playwright.config.cjs",
     "test:api": "newman run server/docs/postman/LR3.postman_collection.json -e server/docs/postman/local.postman_environment.json --bail"
   },
   "devDependencies": {

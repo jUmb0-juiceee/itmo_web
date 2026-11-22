@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PUBLIC = frozenset({
     'index.html', 'login.html', 'form.html', 'dossier.html', 'style.css',
     'api.js', 'main.js', 'auth.js', 'login.js', 'config.js',
-    'cat.png', 'forest.svg', 'stars.svg',
+    'forrest_logo.png', 'forest.svg', 'stars.svg',
 })
 PROJECT_ID = hashlib.sha256(str(ROOT).encode()).hexdigest()[:16]
 
@@ -27,7 +27,7 @@ def handler(api_port):
         def serve(self, body):
             name = unquote(urlsplit(self.path).path).removeprefix('/') or 'index.html'
             if name == 'favicon.ico':
-                name = 'cat.png'
+                name = 'forrest_logo.png'
             if name not in PUBLIC:
                 self.send_error(404)
                 return

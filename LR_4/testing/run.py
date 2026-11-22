@@ -114,7 +114,10 @@ def exclusive_run():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true', help='Check configuration/tools only; do not start Docker or tests')
-    parser.add_argument('--java-only', action='store_true', help='Run Java tests without browser tests')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--java-only', action='store_true', help='Run Java tests without browser tests')
+    mode.add_argument('--browser-only', action='store_true', help='Build if needed and check Angular/Newman without repeating Java tests')
+    parser.add_argument('--checkpoint', action='store_true', help='Check the Angular authentication milestone and affected API classes')
     args = parser.parse_args()
     _, env, ports = configuration()
     for tool in ('docker', *(() if args.java_only else ('node', 'npm'))):
@@ -134,15 +137,26 @@ def main():
         backend_record = None
         report = {'status': 'failed', 'project': PROJECT, 'database': 'students_lr4_test',
                   'java': False, 'python': False, 'browser': 'not run', 'postman': 'not run'}
+        report['scope'] = 'browser' if args.browser_only else 'checkpoint' if args.checkpoint else 'full'
         try:
             # No reusable volume. Docker removes the tmpfs data when the container stops.
             run_logged(compose_args('up', '-d', '--wait', '--wait-timeout', '120', 'postgres'),
                        env, 'database.log', timeout=600)
-            run_logged([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests/launcher', '-v'], env, 'python.log')
-            report['python'] = True
-            run_logged([ROOT / 'server/mvnw.cmd', '-B', 'verify'], env, 'java.log', cwd=ROOT / 'server')
-            report['java'] = True
+            if args.browser_only:
+                report['java'] = 'not run'
+                report['python'] = 'not run'
+                if project.needs_build():
+                    run_logged([ROOT / 'server/mvnw.cmd', '-B', '-DskipTests', 'package'], env, 'build.log', cwd=ROOT / 'server')
+            else:
+                run_logged([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests/launcher', '-v'], env, 'python.log')
+                report['python'] = True
+                maven_args = [ROOT / 'server/mvnw.cmd', '-B', 'verify']
+                if args.checkpoint:
+                    maven_args.append('-Dit.test=StudentApiIT,AuthApiIT,ApiDocumentationIT')
+                run_logged(maven_args, env, 'java.log', cwd=ROOT / 'server')
+                report['java'] = True
             if not args.java_only:
+                project.build_frontend(env)
                 # Lockfile supplies the exact browser-testing dependency versions.
                 lock_hash = hashlib.sha256((ROOT / 'package-lock.json').read_bytes()).hexdigest()
                 dependency_marker = LOGS / 'npm-lock.sha256'

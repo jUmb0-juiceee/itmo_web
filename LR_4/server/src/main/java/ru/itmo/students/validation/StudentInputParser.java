@@ -70,8 +70,17 @@ public class StudentInputParser {
         Integer room = integer(body.get("room"), "room", errors);
         Boolean foreigner = bool(body.get("isForeigner"), "isForeigner", errors);
         String sort = text(body.get("sort"), "sort", errors);
+        Integer isu = integer(body.get("isu"), "isu", errors);
+        String fio = text(body.get("fio"), "fio", errors);
+        String notes = text(body.get("notes"), "notes", errors);
+        LocalDate date = null;
+        String rawDate = text(body.get("date"), "date", errors);
+        if (rawDate != null && !rawDate.isBlank()) {
+            try { date = LocalDate.parse(rawDate.strip()); }
+            catch (DateTimeParseException exception) { errors.put("date", "Некорректная дата заселения."); }
+        }
         if (!errors.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "Ошибка в параметрах запроса", errors);
-        return new StudentQueryRequest(page, limit, search, group, dorm, room, foreigner, sort);
+        return new StudentQueryRequest(page, limit, search, group, dorm, room, foreigner, sort, isu, fio, date, notes);
     }
 
     private int paginationInteger(JsonNode node) {

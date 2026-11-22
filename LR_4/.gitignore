@@ -10,6 +10,9 @@
 /server/target/
 /.tools/
 /node_modules/
+/frontend/node_modules/
+/frontend/dist/
+/frontend/.angular/
 /test-results/
 /playwright-report/
 

@@ -157,6 +157,10 @@ paths:
         - {$ref: '#/components/parameters/Room'}
         - {$ref: '#/components/parameters/Foreigner'}
         - {$ref: '#/components/parameters/Sort'}
+        - {$ref: '#/components/parameters/Isu'}
+        - {$ref: '#/components/parameters/Fio'}
+        - {$ref: '#/components/parameters/Date'}
+        - {$ref: '#/components/parameters/Notes'}
       responses:
         '200':
           description: Страница студентов; выход за последнюю страницу возвращает пустой data
@@ -378,6 +382,22 @@ components:
       name: isForeigner
       in: query
       schema: {type: boolean, example: false}
+    Isu:
+      name: isu
+      in: query
+      schema: {type: integer, minimum: 100000, maximum: 999999}
+    Fio:
+      name: fio
+      in: query
+      schema: {type: string, maxLength: 150}
+    Date:
+      name: date
+      in: query
+      schema: {type: string, format: date}
+    Notes:
+      name: notes
+      in: query
+      schema: {type: string, maxLength: 500}
     Sort:
       name: sort
       in: query
@@ -444,6 +464,10 @@ components:
         room: {type: integer, nullable: true, minimum: 1}
         isForeigner: {type: boolean, nullable: true}
         sort: {type: string, nullable: true, example: 'fio,asc'}
+        isu: {type: integer, nullable: true, minimum: 100000, maximum: 999999}
+        fio: {type: string, nullable: true, maxLength: 150}
+        date: {type: string, format: date, nullable: true}
+        notes: {type: string, nullable: true, maxLength: 500}
     StudentPageResponse:
       type: object
       required: [data, pagination]

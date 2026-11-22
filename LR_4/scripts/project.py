@@ -1,4 +1,4 @@
-"""Local Windows launcher using Python's standard library."""
+"""Manage the LR4 Docker stack and provide helpers for isolated local tests."""
 from pathlib import Path
 import argparse
 import base64
@@ -20,7 +20,8 @@ import webbrowser
 ROOT = Path(__file__).resolve().parents[1]
 SERVER = ROOT / 'server'
 RUNTIME = ROOT / '.runtime'
-ENV_FILE = SERVER / '.env'
+ENV_FILE = ROOT / '.env'
+COMPOSE_FILE = ROOT / 'docker-compose.yml'
 STATE_FILE = RUNTIME / 'processes.json'
 IMPORT_MARKER = RUNTIME / 'import-completed.json'
 JAR = SERVER / 'target/students-server-0.1.0-SNAPSHOT.jar'
@@ -102,7 +103,7 @@ def find_java(settings=None):
             version = re.search(r'javac (\d+)', result.stdout + result.stderr)
             if result.returncode == 0 and version and int(version.group(1)) >= 17:
                 return candidate.resolve()
-    raise RuntimeError('JDK 17+ was not found. Install a JDK and set JAVA_HOME in server/.env.')
+    raise RuntimeError('JDK 17+ was not found. For local tests, set JAVA_HOME in testing/.env.')
 
 
 def free_port(preferred):
@@ -125,16 +126,17 @@ def port_available(port):
 
 def setup():
     RUNTIME.mkdir(exist_ok=True)
+    if not ENV_FILE.exists() and (SERVER / '.env').exists():
+        shutil.copy2(SERVER / '.env', ENV_FILE)
+        print('Existing configuration migrated from server/.env; secrets preserved.', flush=True)
     if ENV_FILE.exists():
         settings = read_env()
-        find_java(settings)
         print('Local configuration exists; passwords and keys were preserved.', flush=True)
         return settings
-    java = find_java()
     db_port, api_port, web_port = free_port(55462), free_port(8082), free_port(5501)
     password = secrets.token_urlsafe(24)
     settings = {
-        'COMPOSE_PROJECT_NAME': PROJECT, 'JAVA_HOME': java.as_posix(),
+        'COMPOSE_PROJECT_NAME': PROJECT,
         'DB_NAME': 'students_lr4', 'DB_USER': 'students_lr4', 'DB_PASSWORD': secrets.token_urlsafe(24),
         'DB_PORT': str(db_port), 'DB_URL': f'jdbc:postgresql://127.0.0.1:{db_port}/students_lr4',
         'SERVER_PORT': str(api_port), 'FRONTEND_PORT': str(web_port),
@@ -149,9 +151,9 @@ def setup():
                         '\n'.join(f'{key}={value}' for key, value in settings.items()) + '\n', encoding='utf-8')
     (RUNTIME / 'admin-credentials.json').write_text(json.dumps({
         'username': 'admin', 'password': password, 'email': 'admin@local.test',
-        'loginUrl': f'http://127.0.0.1:{web_port}/login.html'
+        'loginUrl': f'http://127.0.0.1:{web_port}/login'
     }, indent=2) + '\n', encoding='utf-8')
-    print(f'Configuration created. JDK: {java}', flush=True)
+    print('Docker configuration created.', flush=True)
     print('Admin credentials: LR_4/.runtime/admin-credentials.json (not printed to the console).', flush=True)
     return settings
 
@@ -172,7 +174,7 @@ def compose(settings, *args, capture=False, timeout=180):
     if settings.get('COMPOSE_PROJECT_NAME', PROJECT) != PROJECT:
         raise RuntimeError('This launcher only manages the itmo-lr4 Compose project.')
     return command(['docker', 'compose', '--project-name', PROJECT, '--env-file', ENV_FILE,
-                    '-f', SERVER / 'compose.yaml', *args], env={**os.environ, **settings},
+                    '-f', COMPOSE_FILE, *args], env={**os.environ, **settings},
                    capture=capture, timeout=timeout)
 
 
@@ -308,83 +310,99 @@ def needs_build():
     return any(path.stat().st_mtime > JAR.stat().st_mtime for path in inputs)
 
 
+def build_frontend(env):
+    frontend = ROOT / 'frontend'
+    lockfile = frontend / 'package-lock.json'
+    lock_hash = hashlib.sha256(lockfile.read_bytes()).hexdigest()
+    dependencies_marker = RUNTIME / 'frontend-dependencies.sha256'
+    if (not (frontend / 'node_modules/@angular/cli/bin/ng.js').is_file()
+            or not dependencies_marker.exists() or dependencies_marker.read_text().strip() != lock_hash):
+        print('Installing Angular dependencies; log: .runtime/frontend-install.log', flush=True)
+        with (RUNTIME / 'frontend-install.log').open('w', encoding='utf-8') as log:
+            result = subprocess.run(['cmd', '/c', 'npm', 'ci', '--no-audit', '--no-fund'],
+                                    cwd=frontend, env=env, stdout=log, stderr=subprocess.STDOUT)
+        if result.returncode:
+            raise RuntimeError('Angular dependency installation failed; see frontend-install.log.')
+        dependencies_marker.write_text(lock_hash + '\n')
+    inputs = [frontend / name for name in ('angular.json', 'tsconfig.json', 'package.json', 'package-lock.json')]
+    inputs += [path for folder in ('src', 'public') for path in (frontend / folder).rglob('*') if path.is_file()]
+    digest = hashlib.sha256()
+    for path in sorted(inputs):
+        digest.update(str(path.relative_to(frontend)).encode())
+        digest.update(path.read_bytes())
+    fingerprint = digest.hexdigest()
+    build_marker = RUNTIME / 'frontend-build.sha256'
+    if ((frontend / 'dist/browser/index.html').is_file() and build_marker.exists()
+            and build_marker.read_text().strip() == fingerprint):
+        return
+    print('Building Angular; log: .runtime/frontend-build.log', flush=True)
+    with (RUNTIME / 'frontend-build.log').open('w', encoding='utf-8') as log:
+        result = subprocess.run(['cmd', '/c', 'npm', 'run', 'build'], cwd=frontend, env=env,
+                                stdout=log, stderr=subprocess.STDOUT)
+    if result.returncode:
+        raise RuntimeError('Angular build failed; see .runtime/frontend-build.log.')
+    build_marker.write_text(fingerprint + '\n')
+
+
 def start(no_browser=False):
     settings = setup()
-    env = child_environment(settings)
+    ensure_docker()
+    import_dir = RUNTIME / 'import'
+    import_dir.mkdir(exist_ok=True)
+    # Only non-secret seed data/report live here; the container runs as UID 10001.
+    if os.name != 'nt':
+        import_dir.chmod(0o777)
+    importing = not IMPORT_MARKER.exists()
+    if importing:
+        shutil.copy2(prepare_import(), import_dir / 'students.initial.json')
+    settings['IMPORT_STUDENTS_ENABLED'] = str(importing).lower()
+    print('Building Docker images; the first build downloads tools and dependencies.', flush=True)
+    print('Progress: .runtime/docker-build.log', flush=True)
+    with (RUNTIME / 'docker-build.log').open('w', encoding='utf-8') as log:
+        process = subprocess.Popen(['docker', 'compose', '--project-name', PROJECT,
+                                 '--env-file', str(ENV_FILE), '-f', str(COMPOSE_FILE),
+                                 'build', '--progress=plain'], cwd=ROOT,
+                                env={**os.environ, **settings}, stdout=log, stderr=subprocess.STDOUT,
+                                creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
+        record = identity(process.pid)
+        deadline = time.monotonic() + 1800
+        while process.poll() is None:
+            try:
+                process.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                if time.monotonic() >= deadline:
+                    terminate(record)
+                    raise RuntimeError('Docker build timed out; see .runtime/docker-build.log.')
+                print('Docker build is still running; progress is in .runtime/docker-build.log.', flush=True)
+    if process.returncode:
+        raise RuntimeError('Docker build failed; see .runtime/docker-build.log. Existing data was preserved.')
+    # Release host ports only after a successful build; unrelated processes are never stopped.
     state = read_state()
-    if owned(state.get('backend')) and owned(state.get('frontend')):
-        ensure_docker()
-        if compose(settings, 'up', '-d', '--wait', '--wait-timeout', '120', 'postgres').returncode:
-            raise RuntimeError('PostgreSQL is unavailable.')
-        wait_url(f'http://127.0.0.1:{settings["SERVER_PORT"]}/actuator/health', state['backend'], 30)
-        print(f'Already running: http://127.0.0.1:{settings["FRONTEND_PORT"]}/', flush=True)
-        if not no_browser:
-            webbrowser.open(f'http://127.0.0.1:{settings["FRONTEND_PORT"]}/')
-        return
     for key in ('frontend', 'backend'):
         terminate(state.get(key))
     write_state({})
-    for key in ('SERVER_PORT', 'FRONTEND_PORT'):
-        if not port_available(int(settings[key])):
-            raise RuntimeError(f'{key}={settings[key]} is occupied by another process; nothing was stopped.')
-    ensure_docker()
-    image = command(['docker', 'image', 'inspect', 'postgres:17'], capture=True, timeout=10)
-    if image.returncode != 0:
-        print('Downloading PostgreSQL 17 once; the first download can take several minutes...', flush=True)
-        if command(['docker', 'pull', 'postgres:17'], timeout=600).returncode:
-            raise RuntimeError('Could not download postgres:17. Check Docker Desktop network access.')
-    print(f'Starting PostgreSQL: project {PROJECT}, localhost:{settings["DB_PORT"]}...', flush=True)
-    if compose(settings, 'up', '-d', '--wait', '--wait-timeout', '120', 'postgres').returncode:
-        raise RuntimeError('PostgreSQL did not start. No other Compose projects were changed.')
-    if needs_build():
-        print('Building Java server; build log: .runtime/build.log', flush=True)
-        with (RUNTIME / 'build.log').open('w', encoding='utf-8') as log:
-            result = subprocess.run([str(SERVER / 'mvnw.cmd'), '-B', '-DskipTests', 'package'], cwd=SERVER,
-                                    env=env, stdout=log, stderr=subprocess.STDOUT,
-                                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
-        if result.returncode:
-            raise RuntimeError('Java build failed. See LR_4/.runtime/build.log.')
-    importing = not IMPORT_MARKER.exists()
+    if compose(settings, 'up', '-d', '--wait', '--wait-timeout', '240', timeout=300).returncode:
+        raise RuntimeError('Docker startup failed; inspect docker compose logs. Existing data was preserved.')
     if importing:
-        env['IMPORT_STUDENTS_ENABLED'] = 'true'
-        env['IMPORT_STUDENTS_PATH'] = str(prepare_import())
-        env['IMPORT_STUDENTS_REPORT'] = str(RUNTIME / 'import-report.json')
-    else:
-        env['IMPORT_STUDENTS_ENABLED'] = 'false'
-    env['DB_URL'] = f'jdbc:postgresql://127.0.0.1:{settings["DB_PORT"]}/{settings["DB_NAME"]}'
-    web_port = int(settings['FRONTEND_PORT'])
-    origins = settings.get('CORS_ALLOWED_ORIGINS', '').split(',')
-    env['CORS_ALLOWED_ORIGINS'] = ','.join(dict.fromkeys(filter(None, [*origins,
-        f'http://127.0.0.1:{web_port}', f'http://localhost:{web_port}'])))
-    try:
-        print('Starting Spring Boot; waiting for migrations, ADMIN and initial import...', flush=True)
-        state['backend'] = spawn([Path(env['JAVA_HOME']) / 'bin/java.exe', '-jar', JAR], env, 'backend.log')
-        write_state(state)
-        wait_url(f'http://127.0.0.1:{settings["SERVER_PORT"]}/actuator/health/readiness', state['backend'], 120)
-        if importing:
-            report = json.loads((RUNTIME / 'import-report.json').read_text(encoding='utf-8'))
-            IMPORT_MARKER.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
-            print(f'Students: {report["validated"]} validated, {report["imported"]} imported, {report["existing"]} already present.', flush=True)
-        if settings.get('BOOTSTRAP_ADMIN_ENABLED') == 'true':
-            update_env('BOOTSTRAP_ADMIN_ENABLED', 'false')
-            update_env('BOOTSTRAP_ADMIN_PASSWORD', '')
-        print('Starting the local frontend...', flush=True)
-        state['frontend'] = spawn([sys.executable, ROOT / 'scripts/static_server.py', '--port', web_port,
-                                   '--api-port', settings['SERVER_PORT']], env, 'frontend.log')
-        write_state(state)
-        project_id = hashlib.sha256(str(ROOT).encode()).hexdigest()[:16]
-        wait_url(f'http://127.0.0.1:{web_port}/login.html', state['frontend'], 15, project_id)
-    except Exception:
-        for key in ('frontend', 'backend'):
-            terminate(state.get(key))
-        write_state({})
-        raise
-    print(f'READY: http://127.0.0.1:{web_port}/', flush=True)
-    print(f'Swagger: http://127.0.0.1:{settings["SERVER_PORT"]}/swagger-ui.html', flush=True)
-    print('Login: admin; password is in .runtime/admin-credentials.json', flush=True)
-    print('Stop this project with stop.cmd. Its database volume will be preserved.', flush=True)
+        report = json.loads((import_dir / 'report.json').read_text(encoding='utf-8'))
+        IMPORT_MARKER.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+        print(f'Students imported: {report["imported"]}; already present: {report["existing"]}.', flush=True)
+    if settings.get('BOOTSTRAP_ADMIN_ENABLED') == 'true':
+        update_env('BOOTSTRAP_ADMIN_ENABLED', 'false')
+        update_env('BOOTSTRAP_ADMIN_PASSWORD', '')
+    if importing or settings.get('BOOTSTRAP_ADMIN_ENABLED') == 'true':
+        # Remove one-time bootstrap credentials/import from the running container too.
+        settings = read_env()
+        settings['IMPORT_STUDENTS_ENABLED'] = 'false'
+        if compose(settings, 'up', '-d', '--wait', '--wait-timeout', '240', timeout=300).returncode:
+            raise RuntimeError('Could not finish one-time setup; inspect Compose logs.')
+    url = f'http://127.0.0.1:{settings["FRONTEND_PORT"]}/'
+    print(f'READY: {url}', flush=True)
+    print(f'Swagger: {url}swagger-ui.html', flush=True)
+    print('Admin credentials: .runtime/admin-credentials.json', flush=True)
+    print('Stop with stop.cmd. Database data is preserved.', flush=True)
     if not no_browser:
-        webbrowser.open(f'http://127.0.0.1:{web_port}/')
+        webbrowser.open(url)
 
 
 def stop():
@@ -396,20 +414,19 @@ def stop():
         terminate(state.get(key))
     write_state({})
     if ENV_FILE.exists():
-        result = compose(read_env(), 'stop', '-t', '15', 'postgres', capture=True, timeout=30)
+        result = compose(read_env(), 'stop', '-t', '15', capture=True, timeout=60)
         if result.returncode:
-            print('Java/frontend stopped. Docker is unavailable or PostgreSQL was already stopped.')
+            print('Docker is unavailable or containers were already stopped.')
     print('Stopped LR_4. Database data and other projects were preserved.', flush=True)
 
 
 def status():
-    state = read_state() if RUNTIME.exists() else {}
-    print('Backend:', 'running' if owned(state.get('backend')) else 'stopped')
-    print('Frontend:', 'running' if owned(state.get('frontend')) else 'stopped')
     if ENV_FILE.exists():
         print('Compose project:', PROJECT)
-        result = compose(read_env(), 'ps', 'postgres', capture=True, timeout=15)
-        print(result.stdout.strip() or 'PostgreSQL is stopped or Docker is unavailable.')
+        result = compose(read_env(), 'ps', capture=True, timeout=15)
+        print(result.stdout.strip() or 'Containers are stopped or Docker is unavailable.')
+    else:
+        print('Run start.cmd to configure this project.')
 
 
 if __name__ == '__main__':

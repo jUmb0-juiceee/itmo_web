@@ -46,11 +46,17 @@ public class StudentValidator {
         var errors = new LinkedHashMap<String, Object>();
         String group = input.group() == null || input.group().isBlank() ? null : input.group().strip();
         if (group != null && !GROUP.matcher(group).matches()) errors.put("group", "Некорректный формат группы.");
-        if (input.dorm() != null && input.dorm() < 1) errors.put("dorm", "Номер общежития должен быть положительным целым числом.");
-        if (input.room() != null && input.room() < 1) errors.put("room", "Номер комнаты должен быть положительным целым числом.");
+        if (input.dorm() != null && (input.dorm() < 1 || input.dorm() > 999)) errors.put("dorm", "Номер общежития должен быть от 1 до 999.");
+        if (input.room() != null && (input.room() < 1 || input.room() > 9999)) errors.put("room", "Номер комнаты должен быть от 1 до 9999.");
+        if (input.isu() != null && (input.isu() < 100000 || input.isu() > 999999)) errors.put("isu", "ИСУ должен состоять из 6 цифр.");
+        if (input.date() != null && (input.date().getYear() < 2000 || input.date().getYear() > 9999)) errors.put("date", "Недопустимая дата заселения.");
+        if (input.fio() != null && input.fio().length() > 150) errors.put("fio", "ФИО не должно превышать 150 символов.");
+        if (input.notes() != null && input.notes().codePointCount(0, input.notes().length()) > 500) errors.put("notes", "Заметки не должны превышать 500 символов.");
         if (!errors.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "Ошибка в параметрах фильтрации", errors);
         StudentSort.parse(input.sort());
         return new StudentQueryRequest(page, limit, input.search() == null ? "" : input.search().strip(), group,
-                input.dorm(), input.room(), input.isForeigner(), input.sort());
+                input.dorm(), input.room(), input.isForeigner(), input.sort(), input.isu(),
+                input.fio() == null ? null : input.fio().strip(), input.date(),
+                input.notes() == null ? null : input.notes().strip());
     }
 }

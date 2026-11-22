@@ -46,6 +46,7 @@ class LauncherTests(unittest.TestCase):
             root = Path(temporary)
             with patch.object(launcher, 'RUNTIME', root / '.runtime'), \
                  patch.object(launcher, 'ENV_FILE', root / '.env'), \
+                 patch.object(launcher, 'SERVER', root / 'server'), \
                  patch.object(launcher, 'find_java', return_value=root / 'jdk'), \
                  patch.object(launcher, 'free_port', side_effect=[55432, 8080, 5500]):
                 first = launcher.setup()
@@ -55,6 +56,20 @@ class LauncherTests(unittest.TestCase):
                 self.assertEqual(digest(first), digest(second))
                 self.assertEqual(original, (root / '.runtime/admin-credentials.json').read_bytes())
                 self.assertGreater(len(first['JWT_SECRET']), 32)
+
+    def test_setup_migrates_existing_secrets_without_requiring_java(self):
+        with tempfile.TemporaryDirectory() as temporary, contextlib.redirect_stdout(io.StringIO()):
+            root = Path(temporary)
+            server = root / 'server'
+            server.mkdir()
+            source = server / '.env'
+            source.write_text('DB_PASSWORD=original-password\nJWT_SECRET=original-key=\n', encoding='utf-8')
+            with patch.object(launcher, 'RUNTIME', root / '.runtime'), \
+                 patch.object(launcher, 'ENV_FILE', root / '.env'), \
+                 patch.object(launcher, 'SERVER', server), \
+                 patch.object(launcher, 'find_java', side_effect=AssertionError('Docker launch must not require JDK')):
+                self.assertEqual(launcher.setup()['DB_PASSWORD'], 'original-password')
+                self.assertEqual((root / '.env').read_bytes(), source.read_bytes())
 
     def test_import_correction_does_not_modify_the_original(self):
         with tempfile.TemporaryDirectory() as temporary:
