@@ -1,0 +1,11 @@
+spring:
+  datasource:
+    url: ${TEST_DB_URL:jdbc:postgresql://localhost:55463/students_lr4_test}
+    username: ${TEST_DB_USER:lr4_test}
+    password: ${TEST_DB_PASSWORD:}
+app:
+  jwt:
+    # Public test-only key. Production must supply JWT_SECRET via environment.
+    secret: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+  rate-limit:
+    max-requests: 10000
