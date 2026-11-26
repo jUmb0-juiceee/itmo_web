@@ -22,6 +22,11 @@ def http(base, path, method='GET', data=None, token=None):
     headers = {'Content-Type': 'application/json'}
     if token:
         headers['Authorization'] = 'Bearer ' + token
+    if method == 'POST' and path.startswith('/api/auth/'):
+        _, payload, _ = http(base, '/api/auth/csrf')
+        csrf = json.loads(payload)['token']
+        headers['X-XSRF-TOKEN'] = csrf
+        headers['Cookie'] = '__Secure-lr4_csrf=' + csrf
     request = urllib.request.Request(base + path, method=method, headers=headers,
                                      data=json.dumps(data).encode() if data is not None else None)
     with urllib.request.urlopen(request, timeout=20) as response:

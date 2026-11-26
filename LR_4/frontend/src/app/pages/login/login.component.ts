@@ -4,10 +4,10 @@ import {FormBuilder, ReactiveFormsModule, Validators} from '@angular/forms';
 import {ActivatedRoute, Router, RouterLink} from '@angular/router';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {finalize} from 'rxjs';
-import {AuthStore} from '../core/auth.store';
-import {safeReturnUrl} from '../core/auth.guards';
-import {errorMessage} from '../core/api-error';
-import {FormFieldComponent} from '../shared/form-field.component';
+import {AuthStore} from '../../core/auth/auth.store';
+import {safeReturnUrl} from '../../core/auth/auth.guards';
+import {errorMessage} from '../../core/api/api-error';
+import {FormFieldComponent} from '../../shared/form-field/form-field.component';
 
 @Component({
   imports: [ReactiveFormsModule, RouterLink, FormFieldComponent],

@@ -1,18 +1,3 @@
-export type Role = 'USER' | 'ADMIN';
-
-export interface User {
-  id: number;
-  username: string;
-  email: string;
-  role: Role;
-}
-
-export interface Session {
-  accessToken: string;
-  refreshToken: string;
-  user: User;
-}
-
 export interface Student {
   isu: number;
   fio: string;

@@ -28,6 +28,21 @@ tags:
 security:
   - bearerAuth: []
 paths:
+  /api/auth/csrf:
+    get:
+      tags: [Authentication]
+      operationId: csrf
+      security: []
+      responses:
+        '200':
+          description: CSRF token; HttpOnly Secure CSRF cookie at /api/auth
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token]
+                properties:
+                  token: {type: string}
   /api/auth/register:
     post:
       tags: [Авторизация]
@@ -40,6 +55,12 @@ paths:
         content:
           application/json:
             schema: {$ref: '#/components/schemas/RegistrationRequest'}
+      parameters:
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          description: Token from GET /api/auth/csrf; matching HttpOnly CSRF cookie is sent by browser.
+          schema: {type: string}
       responses:
         '201':
           description: Пользователь создан, пароль и хеш не возвращаются
@@ -63,6 +84,12 @@ paths:
         content:
           application/json:
             schema: {$ref: '#/components/schemas/LoginRequest'}
+      parameters:
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          description: Token from GET /api/auth/csrf; matching HttpOnly CSRF cookie is sent by browser.
+          schema: {type: string}
       responses:
         '200':
           description: Токены выданы, Cache-Control no-store
@@ -85,11 +112,12 @@ paths:
         При параллельных запросах с одним refresh успешно проходит только один.
         Access-токен в Authorization не нужен.
       security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/RefreshRequest'}
+      parameters:
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          description: Token from GET /api/auth/csrf; matching HttpOnly CSRF cookie is sent by browser.
+          schema: {type: string}
       responses:
         '200':
           description: Новая пара, Cache-Control no-store
@@ -106,12 +134,14 @@ paths:
       tags: [Авторизация]
       operationId: logout
       summary: Отозвать текущий refresh-токен
-      description: Requires access Bearer and a refresh token owned by the authenticated user.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {$ref: '#/components/schemas/RefreshRequest'}
+      description: Requires refresh cookie and X-XSRF-TOKEN, revokes refresh and clears cookie.
+      security: []
+      parameters:
+        - name: X-XSRF-TOKEN
+          in: header
+          required: true
+          description: Token from GET /api/auth/csrf; matching HttpOnly CSRF cookie is sent by browser.
+          schema: {type: string}
       responses:
         '204': {description: Refresh отозван, тела ответа нет}
         '400': {$ref: '#/components/responses/BadRequest'}
@@ -505,11 +535,6 @@ components:
       properties:
         username: {type: string, minLength: 1, maxLength: 64, example: reader_demo}
         password: {type: string, format: password, writeOnly: true, minLength: 1, maxLength: 72}
-    RefreshRequest:
-      type: object
-      required: [refreshToken]
-      properties:
-        refreshToken: {type: string, minLength: 1, maxLength: 8192, writeOnly: true, description: Последний refresh JWT из login/refresh}
     UserResponse:
       type: object
       required: [id, username, email, role]
@@ -520,10 +545,9 @@ components:
         role: {type: string, enum: [ADMIN, USER], example: USER}
     TokenResponse:
       type: object
-      required: [accessToken, refreshToken, tokenType, expiresIn, refreshExpiresIn, user]
+      required: [accessToken, tokenType, expiresIn, refreshExpiresIn, user]
       properties:
         accessToken: {type: string, description: Подписанный access JWT}
-        refreshToken: {type: string, description: Подписанный refresh JWT, заменяется после каждого обновления}
         tokenType: {type: string, enum: [Bearer]}
         expiresIn: {type: integer, format: int64, example: 900, description: Срок access в секундах}
         refreshExpiresIn: {type: integer, format: int64, example: 604800, description: Срок refresh в секундах}

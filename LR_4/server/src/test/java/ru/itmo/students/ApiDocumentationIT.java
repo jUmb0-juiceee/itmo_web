@@ -40,7 +40,7 @@ class ApiDocumentationIT {
         JsonNode api = contract();
         assertThat(api.get("openapi").asText()).startsWith("3.0.");
         assertThat(names(api.at("/paths"))).containsExactlyInAnyOrder(
-                "/api/auth/register", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout", "/api/auth/me",
+                "/api/auth/csrf", "/api/auth/register", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout", "/api/auth/me",
                 "/api/students", "/api/students/{isu}", "/actuator/health");
         var collection = api.at("/paths").get("/api/students");
         assertThat(names(collection)).containsExactlyInAnyOrder("get", "post", "options", "x-query");

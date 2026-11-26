@@ -1,10 +1,11 @@
+const {authPost} = require('./auth-api.cjs');
 const {test, expect} = require('@playwright/test');
 const api = process.env.E2E_API_URL || 'http://127.0.0.1:18084/api';
 const admin = {username: process.env.E2E_ADMIN_USER || 'e2e-admin', password: process.env.E2E_ADMIN_PASSWORD || 'e2e-admin-password'};
 test.use({timezoneId: 'America/Los_Angeles'});
 
 async function token(request) {
-    const response = await request.post(api + '/auth/login', {data: admin});
+    const response = await authPost(request, api, 'login', admin);
     expect(response.status()).toBe(200);
     return (await response.json()).accessToken;
 }
@@ -186,7 +187,7 @@ test('deleting the last row of the last page returns to a valid page', async ({p
 test('USER can view a dossier but cannot open create or edit routes', async ({page, request}) => {
     const username = 'stage2_reader_' + Date.now();
     const password = 'stage2-reader-password';
-    expect((await request.post(api + '/auth/register', {data: {username, email: username + '@example.org', password}})).status()).toBe(201);
+    expect((await authPost(request, api, 'register', {username, email: username + '@example.org', password})).status()).toBe(201);
     await login(page, {username, password});
     await expect(page.getByRole('link', {name: 'Добавить студента'})).toHaveCount(0);
     await expect(page.locator('tbody').getByRole('button', {name: 'Удалить', exact: true})).toHaveCount(0);
@@ -201,4 +202,30 @@ test('USER can view a dossier but cannot open create or edit routes', async ({pa
     await page.setViewportSize({width: 390, height: 844});
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({path: '.runtime/testing/students-mobile.png', fullPage: true});
+});
+
+test('a submitted write completes and refreshes the list after leaving the form', async ({page}) => {
+    await login(page);
+    await page.goto('/students/new');
+    await page.locator('#student-isu').fill('882401');
+    await page.locator('#student-fio').fill('\u0418\u0432\u0430\u043d\u043e\u0432 \u0418\u0432\u0430\u043d \u0418\u0432\u0430\u043d\u043e\u0432\u0438\u0447');
+    await page.locator('#student-group').fill('M3301');
+    let release;
+    const gate = new Promise(resolve => release = resolve);
+    let arrived;
+    const submitted = new Promise(resolve => arrived = resolve);
+    await page.route('**/api/students', async route => {
+        if (route.request().method() !== 'POST') return route.continue();
+        arrived(); await gate;
+        const response = await route.fetch();
+        await route.fulfill({response});
+    });
+    await page.locator('button[type=submit]').click();
+    await submitted;
+    await page.locator('a.back-link').click();
+    await expect(page).toHaveURL(/\/students$/);
+    await page.locator('#student-search').fill('');
+    await page.locator('#student-sort').selectOption('isu,desc');
+    release();
+    await expect(page.locator('tbody')).toContainText('882401');
 });

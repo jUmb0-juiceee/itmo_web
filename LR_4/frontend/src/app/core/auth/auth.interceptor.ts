@@ -2,7 +2,7 @@ import {inject} from '@angular/core';
 import {HttpErrorResponse, HttpInterceptorFn} from '@angular/common/http';
 import {Router} from '@angular/router';
 import {catchError, of, switchMap, throwError} from 'rxjs';
-import {API_URL, apiRequest} from './api';
+import {API_URL, apiRequest} from '../api/api';
 import {AuthStore} from './auth.store';
 
 export const authInterceptor: HttpInterceptorFn = (request, next) => {

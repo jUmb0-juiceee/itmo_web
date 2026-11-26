@@ -1,6 +1,6 @@
 import {Component, inject} from '@angular/core';
 import {ActivatedRoute, RouterLink} from '@angular/router';
-import {safeReturnUrl} from '../core/auth.guards';
+import {safeReturnUrl} from '../../core/auth/auth.guards';
 
 @Component({
   imports: [RouterLink],

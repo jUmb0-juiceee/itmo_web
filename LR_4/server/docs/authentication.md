@@ -1,112 +1,65 @@
-# Авторизация, JWT и роли — шаги 7–9
+# Авторизация ЛР4: JWT, cookie и CSRF
 
-## Методы
+Access JWT хранится только в памяти AuthStore. Refresh — только в cookie
+__Secure-lr4_refresh: HttpOnly, Secure, SameSite=Strict, Path=/api/auth,
+без Domain, с Max-Age согласно сроку refresh. Refresh никогда не передаётся
+в JSON запросов/ответов. Старый DTO RefreshRequest удалён.
 
-Все тела запросов — JSON. Ответы с данными авторизации содержат Cache-Control: no-store.
+| Метод | URL | Контракт |
+|---|---|---|
+| GET | /api/auth/csrf | JSON token и CSRF-cookie |
+| POST | /api/auth/register | JSON username/email/password + CSRF |
+| POST | /api/auth/login | JSON username/password + CSRF |
+| POST | /api/auth/refresh | Без тела, refresh-cookie + CSRF |
+| POST | /api/auth/logout | Без тела, refresh-cookie + CSRF |
+| GET | /api/auth/me | Authorization: Bearer access JWT |
 
-| Метод | Путь | Запрос | Результат |
-|---|---|---|---|
-| POST | `/api/auth/register` | username, email, password | 201, UserResponse; всегда USER |
-| POST | `/api/auth/login` | username, password | 200, пара токенов и пользователь |
-| POST | `/api/auth/refresh` | refreshToken | 200, новая пара; прежний refresh отзывается |
-| POST | `/api/auth/logout` | refreshToken | 204; refresh отзывается |
-| GET | `/api/auth/me` | Authorization: Bearer accessToken | 200, текущий пользователь |
+Login/refresh возвращают accessToken, tokenType, expiresIn, refreshExpiresIn и user.
+В БД хранится SHA-256 refresh, не сам JWT. Сервер проверяет подпись, назначение,
+issuer/audience, срок, hash, отзыв и владельца. Ротация блокирует старую запись,
+отзывает её и создаёт замену транзакционно. Два запроса с одним refresh не проходят.
 
-register/login/refresh не требуют access-токена. Refresh проверяется самостоятельно,
-чтобы истёкший access не мешал обновлению. Если Bearer передан, владелец должен совпадать.
-Logout требует действующий access Bearer и refresh того же пользователя.
-Перед выходом интерфейс обновляет пару токенов, затем отзывает свою сессию.
+При старте Angular удаляет старую sessionStorage-запись и восстанавливает сессию
+через cookie; Guards ждут восстановления и подтверждают актуальную роль через /me.
+После перехода со старой версии нужно войти один раз. Далее F5 не требует входа.
+JWT не сохраняются ни в sessionStorage, ни в localStorage.
+При ошибке сети доступна повторная попытка, отказ 401 завершает сессию.
 
-UserResponse содержит id, username, email и role; в нём нет пароля/хеша.
-Пара токенов имеет вид:
+Параллельные 401 используют общий refresh через shareReplay. HttpBackend исключает
+рекурсию interceptor. Web Locks сериализует cookie-запросы между вкладками без
+передачи или сохранения JWT. Если Web Locks недоступен, остаются single-flight
+внутри вкладки и серверная защита от повторного использования refresh.
 
-```json
-{
-  "accessToken": "<signed-access-jwt>",
-  "refreshToken": "<signed-refresh-jwt>",
-  "tokenType": "Bearer",
-  "expiresIn": 900,
-  "refreshExpiresIn": 604800,
-  "user": {"id": 1, "username": "reader", "email": "reader@example.org", "role": "USER"}
-}
-```
+Logout ждёт начатое обновление, отзывает refresh на сервере и удаляет cookie
+с теми же атрибутами и Max-Age=0. Access очищается из памяти после успешного ответа.
+При сетевой ошибке интерфейс показывает ошибку и позволяет повторить выход.
+Истёкшая/отозванная cookie тоже удаляется при logout. Ранее выданный access
+действует до exp; blacklist access не используется.
 
-Регистрация проверяет формат данных и уникальность имени/email без учёта
-регистра. Дополнительное поле role не назначает права. Пароль кодируется BCrypt
-с индивидуальной солью; открытый пароль не хранится. Неверные имя/пароль при
-входе дают одинаковую ошибку 401. Некорректные регистрационные данные дают 422,
-конфликт уникальности — 409.
+## CSRF и CORS
 
-## Токены
+Все POST /api/auth/* требуют X-XSRF-TOKEN из GET /api/auth/csrf и CSRF-cookie.
+CookieCsrfTokenRepository использует HttpOnly Secure SameSite=Strict cookie
+с Path=/api/auth. Значение заголовка должно совпадать с cookie.
+CORS разрешает credentials только явно перечисленным origins. Чужой сайт
+не может прочитать JSON CSRF. Запрос без CSRF получает 403, без попытки refresh.
+Студенты доступны только с Bearer JWT: refresh-cookie не авторизует /api/students
+и не отправляется браузером за пределы /api/auth.
 
-Подпись HS256 создаёт NimbusJwtEncoder из Spring Security. JWT_SECRET — Base64
-от минимум 32 случайных байтов; рабочего значения по умолчанию нет. Access и
-refresh имеют разные audience и token_use. Decoder проверяет подпись, фиксированный
-алгоритм HS256, issuer, audience, назначение, срок действия и обязательные claims.
-Refresh не принимается вместо access, access не принимается на refresh-методе.
+Secure всегда включён. Локальный HTTP на loopback проверяется в Chrome,
+для внешнего развёртывания нужен HTTPS. Safari требует HTTPS и для этого случая.
 
-По умолчанию access действует 15 минут, refresh — 7 дней. JWT_ACCESS_TTL и
-JWT_REFRESH_TTL меняют сроки. При успешном обновлении выдаётся новая пара,
-прежний refresh получает revoked_at. Проверка и замена выполняются в одной
-транзакции с блокировкой строки: параллельное повторное использование даёт
-один успешный ответ, остальные — 401.
+## Роли и пароли
 
-В refresh_tokens сохраняются UUID/jti, пользователь, SHA-256-хеш подписанного
-refresh JWT и временные поля. Открытых refresh-токенов в БД нет. При обновлении
-проверяются сохранённый хеш, владелец, срок и отсутствие отзыва. Повторное
-использование старого refresh, истечение и неизвестный токен дают 401.
+Регистрация создаёт USER; ADMIN изменяет студентов, USER читает. Права проверяются
+в Guards, HTTP security configuration и Java-сервисах, роль берётся из БД.
+Пароли хешируются BCrypt со случайной солью, параметры и соль включены в hash.
+Первый ADMIN создаётся однократно bootstrap без изменения существующих аккаунтов.
+db.cmd --users показывает параметры BCrypt и соль без полного hash.
+.env и .runtime исключены из Git.
 
-Выход отзывает переданный refresh и удаляет локальную сессию. Уже выданный access
-остаётся действительным до своего истечения; другие сеансы пользователя не
-отзываются. Удаление пользователя немедленно лишает его доступа, поскольку
-пользователь и актуальная роль проверяются по БД при каждом access-запросе.
+Проверки: AuthApiIT, StudentHttpIT, tests/angular/checkpoint.spec.cjs,
+Swagger и коллекция Postman. Все используют cookie/CSRF-контракт.
 
-## Права
-
-USER и ADMIN получают список/досье, поиск, фильтры, сортировку, страницы и QUERY.
-Только ADMIN выполняет POST/PUT/PATCH/DELETE студентов. Анонимный запрос к данным
-даёт 401; недостаточная роль — 403. Роль из сохранённой БД является источником
-прав, даже если claim role в ранее подписанном JWT устарел.
-
-Правила действуют в SecurityFilterChain и через @PreAuthorize на JpaStudentService.
-Подмена роли в sessionStorage или отображение скрытой кнопки не даёт прав на сервере.
-Все ошибки, включая JWT, CORS и доступ, используют ApiError с полем error.
-
-## Первый ADMIN
-
-По умолчанию bootstrap выключен. Для создания первого администратора при
-первоначальной настройке можно задать BOOTSTRAP_ADMIN_ENABLED=true и
-BOOTSTRAP_ADMIN_USERNAME, BOOTSTRAP_ADMIN_EMAIL, BOOTSTRAP_ADMIN_PASSWORD.
-Параметры проверяются теми же правилами, что регистрация; в БД попадает BCrypt-хеш.
-
-Повторный запуск не меняет пароль существующего ADMIN с совпадающим именем/email.
-Совпадение с USER или другим email останавливает bootstrap с ошибкой: аккаунт
-не повышается до ADMIN. Публичного метода повышения роли нет. После создания
-ADMIN bootstrap следует выключить. Launcher уже создал рабочий ADMIN admin,
-выключил bootstrap и очистил его пароль в .env. Данные входа сохранены локально
-в ../../.runtime/admin-credentials.json и исключены из Git. Первоначальная
-настройка описана в ../../RUN.md; повторные старты сохраняют пароль.
-
-## Статический клиент
-
-config.js задаёт адрес API; auth.js добавляет Bearer, обрабатывает 401 и управляет
-сессией. При истёкшем access выполняется один общий refresh для параллельных
-запросов вкладки, затем исходные запросы повторяются не более одного раза.
-403 не вызывает refresh или выход. При отказе refresh с 401 сессия очищается;
-при временной сетевой ошибке сохраняется для повторной попытки.
-
-Оба токена и безопасное представление пользователя находятся в sessionStorage.
-Пароль не записывается; токены не передаются через URL. При загрузке каждой
-защищённой страницы /me обновляет роль; для USER скрыты кнопки изменений и
-закрыта страница формы. login.html совмещает вход и регистрацию; после регистрации
-клиент выполняет обычный вход. Переход next допускает только страницы приложения.
-
-CORS разрешает http://127.0.0.1:5500 и http://localhost:5500, в том числе QUERY и
-Authorization. Другие адреса задаются CORS_ALLOWED_ORIGINS. Cookie-авторизация
-не используется, credentials отключены. CORS стоит перед проверкой JWT, поэтому
-ответы 401/403 доступны разрешённому клиенту. OPTIONS не расходует rate limit.
-
-Лимит применяется к запросам /api/* после допуска Security. Ошибки JWT и
-недостаточные права до счётчика не доходят. Регистрация, вход и refresh доступны
-до аутентификации, поэтому их попытки, включая неправильный пароль или refresh,
-учитываются: отказ там возникает уже в контроллере/сервисе.
+Основания: [Spring Security CSRF](https://docs.spring.io/spring-security/reference/servlet/exploits/csrf.html),
+[MDN Cookies](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Cookies).

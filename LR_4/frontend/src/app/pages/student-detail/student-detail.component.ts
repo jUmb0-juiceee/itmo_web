@@ -1,13 +1,13 @@
+import {StudentsStore} from '../../core/students/students.store';
 import {Component, DestroyRef, inject, signal} from '@angular/core';
 import {ActivatedRoute, Router, RouterLink} from '@angular/router';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {catchError, finalize, of, Subject, startWith, switchMap} from 'rxjs';
-import {StudentsApi} from '../core/students.api';
-import {AuthStore} from '../core/auth.store';
-import {Student} from '../core/models';
-import {errorMessage} from '../core/api-error';
-import {calendarLabel} from '../core/student-validation';
-import {DeleteDialogComponent} from '../shared/delete-dialog.component';
+import {AuthStore} from '../../core/auth/auth.store';
+import {Student} from '../../core/students/student.models';
+import {errorMessage} from '../../core/api/api-error';
+import {calendarLabel} from '../../core/student-validations/student-validation';
+import {DeleteDialogComponent} from '../../shared/delete-dialog/delete-dialog.component';
 
 @Component({
   imports: [RouterLink, DeleteDialogComponent],
@@ -34,7 +34,7 @@ import {DeleteDialogComponent} from '../shared/delete-dialog.component';
   `,
 })
 export class StudentDetailComponent {
-  private readonly api = inject(StudentsApi);
+  readonly store = inject(StudentsStore);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
@@ -53,7 +53,7 @@ export class StudentDetailComponent {
       this.loading.set(true);
       this.student.set(null);
       this.error.set('');
-      return this.api.get(Number(params.get('isu'))).pipe(
+      return this.store.get(Number(params.get('isu'))).pipe(
         catchError(error => { this.error.set(errorMessage(error)); return of(null); }),
         finalize(() => this.loading.set(false)),
       );
@@ -64,7 +64,7 @@ export class StudentDetailComponent {
     const student = this.student();
     if (!student || this.deletePending()) return;
     this.deletePending.set(true);
-    this.api.delete(student.isu).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.deletePending.set(false))).subscribe({
+    this.store.delete(student.isu).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.deletePending.set(false))).subscribe({
       next: () => void this.router.navigate(['/students']),
       error: error => this.deleteError.set(errorMessage(error)),
     });

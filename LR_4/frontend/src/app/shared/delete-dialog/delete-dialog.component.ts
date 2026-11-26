@@ -1,5 +1,5 @@
 import {AfterViewInit, Component, ElementRef, input, OnDestroy, output, viewChild} from '@angular/core';
-import {Student} from '../core/models';
+import {Student} from '../../core/students/student.models';
 
 @Component({
   selector: 'app-delete-dialog',

@@ -1,10 +1,10 @@
 import {effect, inject, Injectable, signal} from '@angular/core';
 import {toObservable, toSignal} from '@angular/core/rxjs-interop';
-import {catchError, combineLatest, EMPTY, merge, of, startWith, Subject, switchMap} from 'rxjs';
-import {AuthStore} from './auth.store';
+import {catchError, combineLatest, EMPTY, Observable, shareReplay, tap, of, startWith, Subject, switchMap} from 'rxjs';
+import {AuthStore} from '../auth/auth.store';
 import {StudentsApi} from './students.api';
-import {StudentFilters, StudentPage, StudentsQuery} from './models';
-import {errorMessage} from './api-error';
+import {Student, StudentPayload, StudentFilters, StudentPage, StudentsQuery} from './student.models';
+import {errorMessage} from '../api/api-error';
 
 interface ListState { loading: boolean; result: StudentPage | null; error: string }
 const emptyState: ListState = {loading: false, result: null, error: ''};
@@ -25,7 +25,7 @@ export class StudentsStore {
   // A new criterion or explicit reload cancels the previous HTTP subscription.
   // Errors are handled inside switchMap so the stream remains usable after failures.
   readonly state = toSignal(combineLatest([
-    toObservable(this.criteria), merge(this.reloadEvents, this.api.changes).pipe(startWith(undefined)),
+    toObservable(this.criteria), this.reloadEvents.pipe(startWith(undefined)),
   ]).pipe(switchMap(([query]) => {
     if (!this.auth.user()) return of(emptyState);
     return this.api.list(query).pipe(
@@ -64,4 +64,12 @@ export class StudentsStore {
   setLimit(limit: number): void { this.update({limit, page: 1}); }
   setPage(page: number): void { this.update({page}); }
   reload(): void { this.reloadEvents.next(); }
+  get(isu: number) { return this.api.get(isu); }
+  private write<T>(request: Observable<T>): Observable<T> {
+    return request.pipe(tap(() => this.reload()), shareReplay({bufferSize: 1, refCount: false}));
+  }
+  create(student: StudentPayload) { return this.write(this.api.create(student)); }
+  patch(isu: number, changes: Partial<StudentPayload>) { return this.write(this.api.patch(isu, changes)); }
+  delete(isu: number) { return this.write(this.api.delete(isu)); }
+
 }

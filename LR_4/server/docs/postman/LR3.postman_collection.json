@@ -7,6 +7,25 @@
   },
   "event": [
     {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const url = pm.variables.replaceIn(pm.request.url.toString());",
+          "if (pm.request.method === 'POST' && url.includes('/api/auth/')) {",
+          "  pm.sendRequest({url: pm.variables.replaceIn('{{baseUrl}}/api/auth/csrf'), method: 'GET'}, (err, res) => {",
+          "    if (err) throw err;",
+          "    const token = res.json().token;",
+          "    pm.request.headers.upsert({key:'X-XSRF-TOKEN', value:token});",
+          "    const refresh = pm.variables.replaceIn(pm.request.headers.get('X-Test-Refresh') || '');",
+          "    pm.request.headers.remove('X-Test-Refresh');",
+          "    pm.request.headers.upsert({key:'Cookie',value:'__Secure-lr4_csrf=' + token + (refresh ? '; __Secure-lr4_refresh=' + refresh : '')});",
+          "  });",
+          "}"
+        ]
+      }
+    },
+    {
       "listen": "test",
       "script": {
         "type": "text/javascript",
@@ -120,10 +139,11 @@
                   "if (pm.response.code === 200) {",
                   "  const pair = pm.response.json();",
                   "  pm.environment.set('adminAccessToken', pair.accessToken);",
-                  "  pm.environment.set('adminRefreshToken', pair.refreshToken);",
+                  "  pm.environment.set('adminRefreshToken', pm.response.headers.all().find(h => h.key.toLowerCase() === 'set-cookie' && h.value.startsWith('__Secure-lr4_refresh=')).value.split(';')[0].split('=').slice(1).join('='));",
                   "}",
-                  "pm.test(\"Пара токенов и no-store\", () => { pm.expect(pm.response.json()).to.include.keys('accessToken','refreshToken','user'); pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'); });",
-                  "pm.test(\"Роль ADMIN\", () => { pm.expect(pm.response.json().user.role).to.eql('ADMIN'); });"
+                  "pm.test(\"Пара токенов и no-store\", () => { pm.expect(pm.response.json()).to.include.keys('accessToken','user'); pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'); });",
+                  "pm.test(\"Роль ADMIN\", () => { pm.expect(pm.response.json().user.role).to.eql('ADMIN'); });",
+                  "pm.test('Refresh excluded from JSON', () => pm.expect(pm.response.json()).not.to.have.property('refreshToken'));"
                 ]
               }
             }
@@ -210,9 +230,10 @@
                   "if (pm.response.code === 200) {",
                   "  const pair = pm.response.json();",
                   "  pm.environment.set('userAccessToken', pair.accessToken);",
-                  "  pm.environment.set('userRefreshToken', pair.refreshToken);",
+                  "  pm.environment.set('userRefreshToken', pm.response.headers.all().find(h => h.key.toLowerCase() === 'set-cookie' && h.value.startsWith('__Secure-lr4_refresh=')).value.split(';')[0].split('=').slice(1).join('='));",
                   "}",
-                  "pm.test(\"Пара токенов и no-store\", () => { pm.expect(pm.response.json()).to.include.keys('accessToken','refreshToken','user'); pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'); });"
+                  "pm.test(\"Пара токенов и no-store\", () => { pm.expect(pm.response.json()).to.include.keys('accessToken','user'); pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'); });",
+                  "pm.test('Refresh excluded from JSON', () => pm.expect(pm.response.json()).not.to.have.property('refreshToken'));"
                 ]
               }
             }
@@ -473,8 +494,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('HTTP 403', () => pm.response.to.have.status(403));",
-                  ""
+                  "pm.test('HTTP 403', () => pm.response.to.have.status(403));"
                 ]
               }
             }
@@ -522,8 +542,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('HTTP 403', () => pm.response.to.have.status(403));",
-                  ""
+                  "pm.test('HTTP 403', () => pm.response.to.have.status(403));"
                 ]
               }
             }
@@ -571,8 +590,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('HTTP 403', () => pm.response.to.have.status(403));",
-                  ""
+                  "pm.test('HTTP 403', () => pm.response.to.have.status(403));"
                 ]
               }
             }
@@ -607,8 +625,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('HTTP 403', () => pm.response.to.have.status(403));",
-                  ""
+                  "pm.test('HTTP 403', () => pm.response.to.have.status(403));"
                 ]
               }
             }
@@ -827,8 +844,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
-                  ""
+                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));"
                 ]
               }
             }
@@ -903,19 +919,14 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "X-Test-Refresh",
+                "value": "{{userRefreshToken}}"
               }
             ],
             "url": "{{baseUrl}}/api/auth/refresh",
-            "description": "Ожидаемый результат: HTTP 200.",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"refreshToken\": \"{{userRefreshToken}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
+            "description": "Ожидаемый результат: HTTP 200."
           },
           "event": [
             {
@@ -936,10 +947,11 @@
                   "if (pm.response.code === 200) {",
                   "  const pair = pm.response.json();",
                   "  pm.environment.set('userAccessToken', pair.accessToken);",
-                  "  pm.environment.set('userRefreshToken', pair.refreshToken);",
+                  "  pm.environment.set('userRefreshToken', pm.response.headers.all().find(h => h.key.toLowerCase() === 'set-cookie' && h.value.startsWith('__Secure-lr4_refresh=')).value.split(';')[0].split('=').slice(1).join('='));",
                   "}",
-                  "pm.test(\"Пара токенов и no-store\", () => { pm.expect(pm.response.json()).to.include.keys('accessToken','refreshToken','user'); pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'); });",
-                  "pm.test(\"Refresh заменён\", () => { pm.expect(pm.environment.get('userRefreshToken')).not.to.eql(pm.environment.get('previousUserRefreshToken')); });"
+                  "pm.test(\"Пара токенов и no-store\", () => { pm.expect(pm.response.json()).to.include.keys('accessToken','user'); pm.expect(pm.response.headers.get('Cache-Control')).to.include('no-store'); });",
+                  "pm.test(\"Refresh заменён\", () => { pm.expect(pm.environment.get('userRefreshToken')).not.to.eql(pm.environment.get('previousUserRefreshToken')); });",
+                  "pm.test('Refresh excluded from JSON', () => pm.expect(pm.response.json()).not.to.have.property('refreshToken'));"
                 ]
               }
             }
@@ -960,19 +972,14 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "X-Test-Refresh",
+                "value": "{{previousUserRefreshToken}}"
               }
             ],
             "url": "{{baseUrl}}/api/auth/refresh",
-            "description": "Ожидаемый результат: HTTP 401.",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"refreshToken\": \"{{previousUserRefreshToken}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
+            "description": "Ожидаемый результат: HTTP 401."
           },
           "event": [
             {
@@ -980,8 +987,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
-                  ""
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
                 ]
               }
             }
@@ -1002,19 +1008,14 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "X-Test-Refresh",
+                "value": "{{userAccessToken}}"
               }
             ],
             "url": "{{baseUrl}}/api/auth/refresh",
-            "description": "Ожидаемый результат: HTTP 401.",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"refreshToken\": \"{{userAccessToken}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
+            "description": "Ожидаемый результат: HTTP 401."
           },
           "event": [
             {
@@ -1022,8 +1023,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
-                  ""
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
                 ]
               }
             }
@@ -1087,8 +1087,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
-                  ""
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
                 ]
               }
             }
@@ -1159,8 +1158,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));",
-                  ""
+                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));"
                 ]
               }
             }
@@ -1188,19 +1186,14 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "X-Test-Refresh",
+                "value": "{{userRefreshToken}}"
               }
             ],
             "url": "{{baseUrl}}/api/auth/logout",
-            "description": "Ожидаемый результат: HTTP 204.",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"refreshToken\": \"{{userRefreshToken}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
+            "description": "Ожидаемый результат: HTTP 204."
           },
           "event": [
             {
@@ -1208,8 +1201,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('HTTP 204', () => pm.response.to.have.status(204));",
-                  ""
+                  "pm.test('HTTP 204', () => pm.response.to.have.status(204));"
                 ]
               }
             }
@@ -1230,19 +1222,14 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "X-Test-Refresh",
+                "value": "{{userRefreshToken}}"
               }
             ],
             "url": "{{baseUrl}}/api/auth/refresh",
-            "description": "Ожидаемый результат: HTTP 401.",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"refreshToken\": \"{{userRefreshToken}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
+            "description": "Ожидаемый результат: HTTP 401."
           },
           "event": [
             {
@@ -1250,8 +1237,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));",
-                  ""
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
                 ]
               }
             }
@@ -1279,19 +1265,14 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "X-Test-Refresh",
+                "value": "{{adminRefreshToken}}"
               }
             ],
             "url": "{{baseUrl}}/api/auth/logout",
-            "description": "Ожидаемый результат: HTTP 204.",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"refreshToken\": \"{{adminRefreshToken}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
+            "description": "Ожидаемый результат: HTTP 204."
           },
           "event": [
             {
@@ -1299,8 +1280,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('HTTP 204', () => pm.response.to.have.status(204));",
-                  ""
+                  "pm.test('HTTP 204', () => pm.response.to.have.status(204));"
                 ]
               }
             }

@@ -1,20 +1,20 @@
+import {StudentsStore} from '../../core/students/students.store';
 import {Component, DestroyRef, inject, signal} from '@angular/core';
 import {FormBuilder, ReactiveFormsModule, Validators} from '@angular/forms';
 import {ActivatedRoute, Router, RouterLink} from '@angular/router';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {catchError, finalize, of, switchMap} from 'rxjs';
-import {StudentsApi} from '../core/students.api';
-import {Student, StudentPayload} from '../core/models';
-import {errorMessage, fieldErrors} from '../core/api-error';
-import {calendarDate, integer, notesLength, settlement} from '../core/student-validation';
-import {FormFieldComponent} from '../shared/form-field.component';
+import {Student, StudentPayload} from '../../core/students/student.models';
+import {errorMessage, fieldErrors} from '../../core/api/api-error';
+import {calendarDate, integer, notesLength, settlement} from '../../core/student-validations/student-validation';
+import {FormFieldComponent} from '../../shared/form-field/form-field.component';
 
 @Component({
   imports: [ReactiveFormsModule, RouterLink, FormFieldComponent],
   templateUrl: './student-form.component.html',
 })
 export class StudentFormComponent {
-  private readonly api = inject(StudentsApi);
+  readonly store = inject(StudentsStore);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
@@ -50,7 +50,7 @@ export class StudentFormComponent {
       this.loadError.set('');
       this.loading.set(id !== null);
       if (!id) return of(null);
-      return this.api.get(Number(id)).pipe(
+      return this.store.get(Number(id)).pipe(
         catchError(error => { this.loadError.set(errorMessage(error)); return of(null); }),
         finalize(() => this.loading.set(false)),
       );
@@ -81,7 +81,7 @@ export class StudentFormComponent {
     }
     this.pending.set(true);
     this.error.set('');
-    const request = original ? this.api.patch(original.isu, changes) : this.api.create(payload);
+    const request = original ? this.store.patch(original.isu, changes) : this.store.create(payload);
     request.pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.pending.set(false))).subscribe({
       next: student => void this.router.navigate(['/students', student.isu]),
       error: error => { this.error.set(errorMessage(error)); this.fields.set(fieldErrors(error)); },

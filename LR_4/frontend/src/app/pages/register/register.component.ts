@@ -3,9 +3,9 @@ import {AbstractControl, FormBuilder, ReactiveFormsModule, Validators} from '@an
 import {Router, RouterLink} from '@angular/router';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {finalize} from 'rxjs';
-import {AuthStore} from '../core/auth.store';
-import {errorMessage, fieldErrors} from '../core/api-error';
-import {FormFieldComponent} from '../shared/form-field.component';
+import {AuthStore} from '../../core/auth/auth.store';
+import {errorMessage, fieldErrors} from '../../core/api/api-error';
+import {FormFieldComponent} from '../../shared/form-field/form-field.component';
 
 function passwordRule(control: AbstractControl<string>): {password: true} | null {
   const value = control.value;

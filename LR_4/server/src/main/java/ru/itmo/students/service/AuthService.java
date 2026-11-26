@@ -66,6 +66,16 @@ public class AuthService {
         return response;
     }
 
+    public void logout(String raw) {
+        var stored = checkedRefresh(raw);
+        var authentication = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (authentication != null && authentication.getPrincipal() instanceof org.springframework.security.oauth2.jwt.Jwt jwt
+                && !stored.getUser().getId().toString().equals(jwt.getSubject()))
+            throw new ApiException(HttpStatus.FORBIDDEN, "Session belongs to another user");
+        stored.revoke(now());
+        refreshTokens.flush();
+    }
+
     public void logout(String raw, long userId) {
         var stored = checkedRefresh(raw);
         if (stored.getUser().getId() != userId) throw new ApiException(HttpStatus.FORBIDDEN, "Session belongs to another user");

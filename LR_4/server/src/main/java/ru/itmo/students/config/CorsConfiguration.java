@@ -23,9 +23,9 @@ public class CorsConfiguration {
         var cors = new org.springframework.web.cors.CorsConfiguration();
         cors.setAllowedOrigins(properties.allowedOrigins());
         cors.setAllowedMethods(List.of("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "QUERY"));
-        cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept"));
+        cors.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "X-XSRF-TOKEN"));
         cors.setExposedHeaders(List.of("Retry-After", "Location"));
-        cors.setAllowCredentials(false); // The static client uses explicit bearer tokens, not cookies.
+        cors.setAllowCredentials(true); // Explicit origin allowlist; cookie endpoints also require CSRF.
         cors.setMaxAge(3600L);
         var source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", cors);

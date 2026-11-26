@@ -1,27 +1,30 @@
 import {computed, inject, Injectable, signal} from '@angular/core';
 import {HttpBackend, HttpClient, HttpErrorResponse, HttpHeaders} from '@angular/common/http';
-import {catchError, finalize, map, Observable, of, shareReplay, switchMap, tap, throwError} from 'rxjs';
-import {API_URL} from './api';
-import {Session, User} from './models';
-
-const STORAGE_KEY = 'lr4.angular.session.v1';
-
-function storedSession(): Session | null {
-  try {
-    const value: Session = JSON.parse(sessionStorage.getItem(STORAGE_KEY) || 'null');
-    return value && typeof value.accessToken === 'string' && !!value.accessToken
-      && typeof value.refreshToken === 'string' && !!value.refreshToken
-      && value.user && ['USER', 'ADMIN'].includes(value.user.role) ? value : null;
-  } catch { return null; }
-}
+import {catchError, defer, firstValueFrom, finalize, map, Observable, of, shareReplay, switchMap, tap, throwError} from 'rxjs';
+import {API_URL} from '../api/api';
+import {Session, User} from './auth.models';
 
 @Injectable({providedIn: 'root'})
 export class AuthStore {
   private readonly http = inject(HttpClient);
   private readonly raw = new HttpClient(inject(HttpBackend));
-  private readonly state = signal<Session | null>(storedSession());
+  private readonly state = signal<Session | null>(null);
   private refreshInFlight?: Observable<Session>;
   private revision = 0;
+  private restored = false;
+
+  constructor() {
+    sessionStorage.removeItem('lr4.angular.session.v1');
+    this.refresh().subscribe({error: () => {}});
+  }
+
+  private post<T>(path: string, body: unknown = null): Observable<T> {
+    const request = () => firstValueFrom(this.raw.get<{token: string}>(`${API_URL}/auth/csrf`, {withCredentials: true}).pipe(
+      switchMap(csrf => this.raw.post<T>(`${API_URL}/auth/${path}`, body, {withCredentials: true,
+        headers: new HttpHeaders({'X-XSRF-TOKEN': csrf.token})}))));
+    // Cookies are shared across tabs: serialize their mutation without persisting JWTs.
+    return defer(() => navigator.locks ? navigator.locks.request('lr4-auth-cookie', request) : request());
+  }
   readonly session = this.state.asReadonly();
   readonly user = computed(() => this.state()?.user ?? null);
   readonly isAdmin = computed(() => this.user()?.role === 'ADMIN');
@@ -29,32 +32,31 @@ export class AuthStore {
 
   private save(session: Session): void {
     this.state.set(session);
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+    this.restored = true;
   }
 
   clear(): void {
     this.revision++;
     this.state.set(null);
-    sessionStorage.removeItem(STORAGE_KEY);
+    this.restored = true;
   }
 
   login(username: string, password: string): Observable<Session> {
-    return this.raw.post<Session>(`${API_URL}/auth/login`, {username, password}).pipe(tap(session => {
+    return (this.refreshInFlight ? this.refreshInFlight.pipe(catchError(() => of(null))) : of(null)).pipe(
+      switchMap(() => this.post<Session>('login', {username, password})), tap(session => {
       this.revision++;
       this.save(session);
     }));
   }
 
   register(username: string, email: string, password: string): Observable<User> {
-    return this.raw.post<User>(`${API_URL}/auth/register`, {username, email, password});
+    return this.post<User>('register', {username, email, password});
   }
 
   refresh(): Observable<Session> {
     if (this.refreshInFlight) return this.refreshInFlight;
-    const previous = this.state();
     const revision = this.revision;
-    if (!previous) return throwError(() => new HttpErrorResponse({status: 401}));
-    this.refreshInFlight = this.raw.post<Session>(`${API_URL}/auth/refresh`, {refreshToken: previous.refreshToken}).pipe(
+    this.refreshInFlight = this.post<Session>('refresh').pipe(
       map(session => {
         if (revision !== this.revision) throw new HttpErrorResponse({status: 401});
         this.save(session);
@@ -71,20 +73,18 @@ export class AuthStore {
   }
 
   loadUser(): Observable<User | null> {
-    if (!this.state()) return of(null);
-    return this.http.get<User>(`${API_URL}/auth/me`).pipe(tap(user => {
+    const ready = this.state() || this.restored ? of(this.state()) : this.refresh().pipe(
+      catchError(error => error.status === 401 ? of(null) : throwError(() => error)));
+    return ready.pipe(switchMap(session => session ? this.http.get<User>(`${API_URL}/auth/me`).pipe(tap(user => {
       const session = this.state();
       if (session) this.save({...session, user});
-    }));
+    })) : of(null)));
   }
 
   logout(): Observable<void> {
     this.loggingOut.set(true);
-    return this.refresh().pipe(
-      switchMap(session => this.raw.post<void>(`${API_URL}/auth/logout`, {refreshToken: session.refreshToken}, {
-        headers: new HttpHeaders({Authorization: `Bearer ${session.accessToken}`}),
-      })),
-      catchError(() => of(undefined)),
+    return (this.refreshInFlight ? this.refreshInFlight.pipe(catchError(() => of(null))) : of(null)).pipe(
+      switchMap(() => this.post<void>('logout')),
       tap(() => this.clear()),
       finalize(() => this.loggingOut.set(false)),
     );

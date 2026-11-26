@@ -23,21 +23,31 @@ import java.util.Map;
 @Configuration
 @EnableMethodSecurity
 public class SecurityConfiguration {
+    private org.springframework.security.web.csrf.CookieCsrfTokenRepository csrfCookies() {
+        var repo = new org.springframework.security.web.csrf.CookieCsrfTokenRepository();
+        repo.setCookieName("__Secure-lr4_csrf");
+        repo.setCookiePath("/api/auth");
+        repo.setCookieCustomizer(cookie -> cookie.secure(true).httpOnly(true).sameSite("Strict"));
+        return repo;
+    }
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http, ApiErrorWriter errors,
             @Qualifier("accessJwtDecoder") JwtDecoder decoder, DatabaseJwtAuthenticationConverter converter) throws Exception {
         String[] students = {"/api/students", "/api/students/*"};
         return http
                 .cors(Customizer.withDefaults())
-                .csrf(csrf -> csrf.disable())
+                .csrf(csrf -> csrf
+                    .csrfTokenRepository(csrfCookies())
+                    .csrfTokenRequestHandler(new org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler())
+                    .requireCsrfProtectionMatcher(request -> request.getMethod().equals("POST") && request.getRequestURI().startsWith(request.getContextPath() + "/api/auth/")))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/actuator/health").permitAll()
+                        .requestMatchers("/actuator/health", "/api/auth/csrf").permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health/readiness").permitAll()
                         .requestMatchers(HttpMethod.GET, "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs.yaml", "/v3/api-docs/**").permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/api/**").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login", "/api/auth/refresh").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/auth/logout").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
                         .requestMatchers(HttpMethod.GET, students).hasAnyRole("USER", "ADMIN")
                         .requestMatchers(HttpMethod.HEAD, students).hasAnyRole("USER", "ADMIN")

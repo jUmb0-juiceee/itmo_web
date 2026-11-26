@@ -34,6 +34,8 @@ class StudentHttpIT {
     private Long userId;
     private String accessToken;
     private String refreshToken;
+    private String csrfCookie;
+    private String csrfToken;
     private final HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
             .connectTimeout(Duration.ofSeconds(5)).build();
 
@@ -42,11 +44,15 @@ class StudentHttpIT {
         var user = users.saveAndFlush(new UserEntity("http-admin", "http-admin@example.org",
                 passwords.encode("http-test-password"), Role.ADMIN, Instant.now()));
         userId = user.getId();
+        var csrf = send("GET", "/api/auth/csrf", null);
+        csrfToken = json.readTree(csrf.body()).get("token").asText();
+        csrfCookie = csrf.headers().allValues("Set-Cookie").get(0).split(";", 2)[0];
         var response = send("POST", "/api/auth/login", "{\"username\":\"http-admin\",\"password\":\"http-test-password\"}");
         assertThat(response.statusCode()).isEqualTo(200);
         var tokens = json.readTree(response.body());
         accessToken = tokens.get("accessToken").asText();
-        refreshToken = tokens.get("refreshToken").asText();
+        assertThat(tokens.has("refreshToken")).isFalse();
+        refreshToken = response.headers().allValues("Set-Cookie").stream().filter(v -> v.startsWith("__Secure-lr4_refresh=")).findFirst().orElseThrow().split(";",2)[0];
     }
 
     @Test
@@ -75,6 +81,25 @@ class StudentHttpIT {
         assertThat(send("GET", "/api/students/887766", null).statusCode()).isEqualTo(404);
     }
 
+    @Test
+    void cookieLogoutRequiresCsrfAndRevokesTheSessionWithoutAccessToken() throws Exception {
+        for (String path : java.util.List.of("refresh", "logout")) {
+            var forged = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/auth/" + path))
+                    .header("Cookie", refreshToken).POST(HttpRequest.BodyPublishers.noBody()).build();
+            assertThat(client.send(forged, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+        }
+        var logout = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/auth/logout"))
+                .header("Cookie", csrfCookie + "; " + refreshToken).header("X-XSRF-TOKEN", csrfToken)
+                .POST(HttpRequest.BodyPublishers.noBody()).build();
+        var response = client.send(logout, HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(204);
+        assertThat(response.headers().allValues("Set-Cookie").toString()).contains("Max-Age=0", "Secure", "HttpOnly");
+        var refresh = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/auth/refresh"))
+                .header("Cookie", csrfCookie + "; " + refreshToken).header("X-XSRF-TOKEN", csrfToken)
+                .POST(HttpRequest.BodyPublishers.noBody()).build();
+        assertThat(client.send(refresh, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(401);
+    }
+
     @AfterEach
     void cleanup() {
         students.findByIsu(887766).ifPresent(students::delete);
@@ -83,9 +108,9 @@ class StudentHttpIT {
 
     @Test
     void concurrentRefreshAllowsExactlyOneRotation() throws Exception {
-        var body = "{\"refreshToken\":\"" + refreshToken + "\"}";
         var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/auth/refresh"))
-                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(body)).build();
+                .header("Cookie", csrfCookie + "; " + refreshToken).header("X-XSRF-TOKEN", csrfToken)
+                .POST(HttpRequest.BodyPublishers.noBody()).build();
         var first = client.sendAsync(request, HttpResponse.BodyHandlers.ofString());
         var second = client.sendAsync(request, HttpResponse.BodyHandlers.ofString());
         assertThat(java.util.List.of(first.get().statusCode(), second.get().statusCode()))
@@ -94,6 +119,7 @@ class StudentHttpIT {
 
     private HttpResponse<String> send(String method, String path, String body) throws Exception {
         var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).timeout(Duration.ofSeconds(10));
+        if (path.startsWith("/api/auth/") && method.equals("POST")) request.header("Cookie", csrfCookie).header("X-XSRF-TOKEN", csrfToken);
         if (body != null) request.header("Content-Type", "application/json");
         if (accessToken != null && !path.startsWith("/api/auth/")) request.header("Authorization", "Bearer " + accessToken);
         request.method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));

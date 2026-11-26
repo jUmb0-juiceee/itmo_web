@@ -1,3 +1,4 @@
+const {authPost} = require('./auth-api.cjs');
 const {test, expect} = require('@playwright/test');
 const api = process.env.E2E_API_URL || 'http://127.0.0.1:18084/api';
 const sessionKey = 'lr4.angular.session.v1';
@@ -5,7 +6,7 @@ const password = 'checkpoint-test-password';
 
 async function createReader(request) {
     const username = `angular_${Date.now()}_${Math.floor(Math.random() * 100000)}`;
-    const response = await request.post(api + '/auth/register', {data: {username, email: username + '@example.org', password}});
+    const response = await authPost(request, api, 'register', {username, email: username + '@example.org', password});
     expect(response.status()).toBe(201);
     return username;
 }
@@ -48,14 +49,10 @@ test('registration validates locally and creates USER with protected routes and 
     await page.getByRole('link', {name: 'Профиль', exact: true}).click();
     await expect(page.getByRole('definition').filter({hasText: username})).toHaveCount(2);
     await expect(page.getByText('USER — просмотр', {exact: true})).toBeVisible();
-    await page.evaluate(key => {
-        const stored = JSON.parse(sessionStorage.getItem(key));
-        stored.user.role = 'ADMIN';
-        sessionStorage.setItem(key, JSON.stringify(stored));
-    }, sessionKey);
+    await page.evaluate(key => sessionStorage.setItem(key, JSON.stringify({user: {role: 'ADMIN'}})), sessionKey);
     await page.goto('/admin');
     await expect(page).toHaveURL(/\/forbidden$/);
-    const session = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)), sessionKey);
+    const session = await (await authPost(request, api, 'login', {username, password})).json();
     expect((await request.post(api + '/students', {headers: {Authorization: 'Bearer ' + session.accessToken}, data: {}})).status()).toBe(403);
 });
 
@@ -90,14 +87,16 @@ test('ADMIN profile, SPA navigation, deep links and logout work', async ({page})
 });
 
 test('expired access is refreshed and the protected destination opens', async ({page, request}) => {
+    let lastAccess;
+    page.on('request', req => {if (req.headers().authorization) lastAccess = req.headers().authorization;});
     await login(page, await createReader(request));
-    const original = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)).accessToken, sessionKey);
+    const original = lastAccess;
     let refreshes = 0;
     page.on('request', req => {if (req.url().endsWith('/auth/refresh')) refreshes++;});
     await page.waitForTimeout(3300);
     await page.getByRole('link', {name: 'Профиль', exact: true}).click();
     await expect(page.getByRole('heading', {name: 'Мой профиль'})).toBeVisible();
-    const replacement = await page.evaluate(key => JSON.parse(sessionStorage.getItem(key)).accessToken, sessionKey);
+    const replacement = lastAccess;
     expect(replacement).not.toBe(original);
     expect(refreshes).toBe(1);
 });
@@ -107,7 +106,7 @@ test('connection failure preserves the session and retry restores the page', asy
     await page.route('**/api/auth/me', route => route.abort());
     await page.getByRole('link', {name: 'Профиль', exact: true}).click();
     await expect(page.getByRole('heading', {name: 'Не удалось проверить сессию'})).toBeVisible();
-    expect(await page.evaluate(key => sessionStorage.getItem(key) !== null, sessionKey)).toBe(true);
+    expect((await page.context().cookies()).some(c => c.name === '__Secure-lr4_refresh')).toBe(true);
     await page.unroute('**/api/auth/me');
     await page.getByRole('link', {name: 'Повторить', exact: true}).click();
     await expect(page.getByRole('heading', {name: 'Мой профиль'})).toBeVisible();
@@ -141,4 +140,34 @@ test('login errors and duplicate-submit protection work on narrow screens', asyn
     await expect(page.getByRole('heading', {name: 'Мой профиль'})).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({path: '.runtime/testing/angular-profile-mobile.png', fullPage: true});
+});
+
+test('JWTs stay out of storage; HttpOnly cookie restores guards and CSRF blocks forged requests', async ({page, request}) => {
+    const username = await createReader(request);
+    const responses = [];
+    page.on('response', response => { if (/\/auth\/(login|refresh)$/.test(response.url())) responses.push(response.json()); });
+    await login(page, username);
+    const cookie = (await page.context().cookies()).find(c => c.name === '__Secure-lr4_refresh');
+    expect(cookie).toMatchObject({httpOnly: true, secure: true, sameSite: 'Strict', path: '/api/auth'});
+    expect(await page.evaluate(() => document.cookie)).not.toContain('__Secure-lr4_refresh');
+    expect(await page.evaluate(() => Object.values(sessionStorage).concat(Object.values(localStorage)).some(v => /accessToken|refreshToken/.test(v)))).toBe(false);
+    expect((await page.request.post(api + '/auth/refresh')).status()).toBe(403);
+    expect((await page.request.post(api + '/auth/logout')).status()).toBe(403);
+    let restores = 0;
+    page.on('request', req => {if (req.url().endsWith('/auth/refresh')) { restores++; expect(req.postData()).toBeNull(); }});
+    await page.goto('/profile');
+    await expect(page.locator('dl')).toContainText(username);
+    expect(restores).toBe(1);
+    const replacement = (await page.context().cookies()).find(c => c.name === '__Secure-lr4_refresh');
+    expect(replacement.value).not.toBe(cookie.value);
+    for (const response of await Promise.all(responses)) expect(response).not.toHaveProperty('refreshToken');
+    const other = await page.context().newPage();
+    await Promise.all([page.reload(), other.goto('/profile')]);
+    await expect(page.locator('dl')).toContainText(username);
+    await expect(other.locator('dl')).toContainText(username);
+    await other.close();
+
+    await page.getByRole('button', {name: '\u0412\u044b\u0439\u0442\u0438', exact: true}).click();
+    await expect(page).toHaveURL(/\/login$/);
+    expect((await page.context().cookies()).some(c => c.name === '__Secure-lr4_refresh')).toBe(false);
 });

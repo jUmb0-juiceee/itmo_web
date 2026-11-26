@@ -1,3 +1,4 @@
+const {authPost} = require('./auth-api.cjs');
 const { test, expect } = require('@playwright/test');
 const api = process.env.E2E_API_URL || 'http://127.0.0.1:18084/api';
 
@@ -6,7 +7,7 @@ test('Swagger displays the actual contract and executes a protected GET with Bea
     page.on('pageerror', error => failures.push(error.message));
     await page.goto(api.replace(/\/api$/, '') + '/swagger-ui.html');
     await expect(page.locator('.info .title')).toContainText('Лесной архив');
-    await expect(page.locator('.opblock')).toHaveCount(13);
+    await expect(page.locator('.opblock')).toHaveCount(14);
     await expect(page.locator('.info .description')).toContainText('QUERY');
     await page.screenshot({ path: 'test-results/swagger.png', fullPage: true });
     const list = page.locator('.opblock-get').filter({
@@ -14,10 +15,10 @@ test('Swagger displays the actual contract and executes a protected GET with Bea
     });
     await list.locator('.opblock-summary').click();
     await list.getByRole('button', { name: 'Try it out', exact: true }).click();
-    const login = await request.post(api + '/auth/login', { data: {
+    const login = await authPost(request, api, 'login', {
         username: process.env.E2E_ADMIN_USER || 'e2e-admin',
         password: process.env.E2E_ADMIN_PASSWORD || 'e2e-admin-password'
-    } });
+    });
     expect(login.status()).toBe(200);
     const tokens = await login.json();
     await page.locator('.auth-wrapper button.authorize').click();
@@ -31,6 +32,6 @@ test('Swagger displays the actual contract and executes a protected GET with Bea
     expect(result.status()).toBe(200);
     expect(result.request().headers().authorization).toBe('Bearer ' + tokens.accessToken);
     expect(failures).toEqual([]);
-    const current = await (await request.post(api + '/auth/refresh', {data: {refreshToken: tokens.refreshToken}})).json();
-    expect((await request.post(api + '/auth/logout', {headers: {Authorization: 'Bearer ' + current.accessToken}, data: {refreshToken: current.refreshToken}})).status()).toBe(204);
+    const current = await (await authPost(request, api, 'refresh')).json();
+    expect((await authPost(request, api, 'logout')).status()).toBe(204);
 });

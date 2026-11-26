@@ -3,15 +3,14 @@ import {FormBuilder, FormControl, ReactiveFormsModule, Validators} from '@angula
 import {RouterLink} from '@angular/router';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {debounceTime, distinctUntilChanged, finalize} from 'rxjs';
-import {StudentsStore} from '../core/students.store';
-import {StudentsApi} from '../core/students.api';
-import {AuthStore} from '../core/auth.store';
-import {Student, StudentFilters} from '../core/models';
-import {calendarDate, calendarLabel, integer, notesLength} from '../core/student-validation';
-import {sortFields} from '../core/student-fields';
-import {errorMessage} from '../core/api-error';
-import {FormFieldComponent} from '../shared/form-field.component';
-import {DeleteDialogComponent} from '../shared/delete-dialog.component';
+import {StudentsStore} from '../../core/students/students.store';
+import {AuthStore} from '../../core/auth/auth.store';
+import {Student, StudentFilters} from '../../core/students/student.models';
+import {calendarDate, calendarLabel, integer, notesLength} from '../../core/student-validations/student-validation';
+import {sortFields} from '../../core/student-fields/student-fields';
+import {errorMessage} from '../../core/api/api-error';
+import {FormFieldComponent} from '../../shared/form-field/form-field.component';
+import {DeleteDialogComponent} from '../../shared/delete-dialog/delete-dialog.component';
 
 @Component({
   imports: [ReactiveFormsModule, RouterLink, FormFieldComponent, DeleteDialogComponent],
@@ -20,7 +19,6 @@ import {DeleteDialogComponent} from '../shared/delete-dialog.component';
 export class StudentsComponent {
   readonly store = inject(StudentsStore);
   readonly auth = inject(AuthStore);
-  private readonly api = inject(StudentsApi);
   private readonly destroyRef = inject(DestroyRef);
   private readonly initial = this.store.query().filters;
   readonly sortFields = sortFields;
@@ -80,7 +78,7 @@ export class StudentsComponent {
     const student = this.deleting();
     if (!student || this.deletePending()) return;
     this.deletePending.set(true);
-    this.api.delete(student.isu).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.deletePending.set(false))).subscribe({
+    this.store.delete(student.isu).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.deletePending.set(false))).subscribe({
       next: () => this.deleting.set(null),
       error: error => this.deleteError.set(errorMessage(error)),
     });
