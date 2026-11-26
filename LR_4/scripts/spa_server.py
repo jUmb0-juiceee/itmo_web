@@ -45,7 +45,7 @@ def handler(api_port):
             self.send_header('Content-Length', str(len(data)))
             self.send_header('X-Content-Type-Options', 'nosniff')
             self.send_header('Cache-Control', 'no-store')
-            self.send_header('X-LR3-Project', PROJECT_ID)
+            self.send_header('X-LR4-Project', PROJECT_ID)
             self.end_headers()
             if body:
                 self.wfile.write(data)

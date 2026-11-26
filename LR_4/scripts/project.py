@@ -275,7 +275,7 @@ def wait_url(url, record, timeout, project_id=None):
             raise RuntimeError('A service exited during startup; inspect LR_4/.runtime logs.')
         try:
             with urllib.request.urlopen(url, timeout=3) as response:
-                if response.status == 200 and (project_id is None or response.headers.get('X-LR3-Project') == project_id):
+                if response.status == 200 and (project_id is None or response.headers.get('X-LR4-Project') == project_id):
                     return
         except urllib.error.HTTPError as error:
             error.close()

@@ -95,7 +95,7 @@ http://127.0.0.1:8081. Остальные переменные генериру�
 Newman добавлен только как devDependency; frontend не требует его для работы.
 После подготовки окружения можно скопировать пример в
 `server/docs/postman/local.postman_environment.json`, заполнить три исходных
-поля и из LR_3 выполнить:
+поля и из LR_4 выполнить:
 
 ```powershell
 npm ci
@@ -112,4 +112,6 @@ npm run test:api
 61 проверка, без ошибок. Опубликованный OpenAPI и коллекция проверены по
 официальным JSON Schema. Swagger UI проверен в Chrome: документ загружается,
 Authorize принимает JWT, защищённый GET выполняется с Bearer и получает 200.
-См. [verification.md](verification.md).
+Текущий браузерный тест: tests/angular/swagger.spec.cjs в корне ЛР4.
+Результаты ЛР4 — в [RUN.md](../../RUN.md), исторические результаты —
+в [архиве ЛР3](archive/lr3/verification.md).

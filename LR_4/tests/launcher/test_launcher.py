@@ -25,8 +25,8 @@ def load(name, file):
     return module
 
 
-launcher = load('lr3_launcher', 'project.py')
-static = load('lr3_static', 'static_server.py')
+launcher = load('lr4_launcher', 'project.py')
+static = load('lr4_spa', 'spa_server.py')
 
 
 class LauncherTests(unittest.TestCase):
@@ -102,9 +102,15 @@ class LauncherTests(unittest.TestCase):
                 process.wait(timeout=5)
 
 
-class StaticServerTests(unittest.TestCase):
+class SpaServerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        dist = Path(cls.temporary.name)
+        (dist / 'index.html').write_text('<app-root></app-root>', encoding='utf-8')
+        (dist / '.env').write_text('private-test-fixture', encoding='utf-8')
+        cls.dist_patch = patch.object(static, 'DIST', dist)
+        cls.dist_patch.start()
         cls.server = ThreadingHTTPServer(('127.0.0.1', 0), static.handler(18083))
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
@@ -115,16 +121,20 @@ class StaticServerTests(unittest.TestCase):
         cls.server.shutdown()
         cls.server.server_close()
         cls.thread.join(timeout=3)
+        cls.dist_patch.stop()
+        cls.temporary.cleanup()
 
     def test_public_files_and_generated_api_configuration_work(self):
-        with urllib.request.urlopen(self.base + '/config.js') as response:
+        with urllib.request.urlopen(self.base + '/runtime-config.js') as response:
             self.assertIn('http://127.0.0.1:18083/api', response.read().decode())
-            self.assertEqual(response.headers['X-LR3-Project'], static.PROJECT_ID)
-        with urllib.request.urlopen(self.base + '/') as response:
-            self.assertEqual(response.status, 200)
+            self.assertEqual(response.headers['X-LR4-Project'], static.PROJECT_ID)
+        for route in ['/', '/login', '/profile', '/students/100001', '/students/100001/edit']:
+            with self.subTest(route=route), urllib.request.urlopen(self.base + route) as response:
+                self.assertEqual(response.status, 200)
+                self.assertIn(b'<app-root>', response.read())
 
     def test_secrets_and_repository_files_are_not_served(self):
-        for path in ['/server/.env', '/.runtime/admin-credentials.json', '/students.json',
+        for path in ['/.env', '/missing.js', '/server/.env', '/.runtime/admin-credentials.json', '/students.json',
                      '/scripts/project.py', '/%2e%2e/server/.env', '/server%2f.env', '/server/']:
             with self.subTest(path=path), self.assertRaises(urllib.error.HTTPError) as caught:
                 urllib.request.urlopen(self.base + path)

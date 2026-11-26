@@ -1,4 +1,4 @@
-# Сервер ЛР 3: Spring Boot + EclipseLink/JPA + PostgreSQL
+# Backend ЛР4: Spring Boot + EclipseLink/JPA + PostgreSQL
 
 Рабочая настройка выполнена. Рекомендуемый запуск на этом компьютере —
 `../start.cmd`, остановка — `../stop.cmd`; подробности в [../RUN.md](../RUN.md).
@@ -7,13 +7,15 @@
 Выполнены шаги 1–10: Java-проект, контракт API, миграции БД, сущности/репозитории,
 DTO/маппер, контроллер и транзакционный сервис студентов, валидация и единые ошибки.
 CRUD, PUT/PATCH, QUERY, поиск, фильтры, сортировка и пагинация реализованы.
-Регистрация, вход, JWT access/refresh и роли реализованы. Статический интерфейс
-в родительской папке подключён к Java API. Python-сервер сохранён отдельно.
+Регистрация, вход, JWT access/refresh и роли реализованы. Angular в ../frontend
+обращается к API через Nginx. Сервер и PostgreSQL запускаются корневым Compose.
+Python SPA-сервер используется только локальными тестами.
 
 - [Контракт API](docs/api-contract.md)
 - [Архитектура и схема БД](docs/architecture.md)
 - [Авторизация и роли](docs/authentication.md)
-- [Результаты проверок](docs/verification.md)
+- [Актуальные результаты проверок](../RUN.md)
+- [Архив отчётов ЛР3](docs/archive/lr3/verification.md)
 - [Swagger/OpenAPI и Postman](docs/api-checks.md)
 
 ## Окружение
