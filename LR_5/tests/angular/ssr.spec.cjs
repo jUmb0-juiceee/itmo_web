@@ -49,7 +49,7 @@ test('SSR renders private data without JavaScript, protects routes and returns r
     await context.close();
 });
 
-test('SSR cache has hits and is invalidated by CRUD without leaking user state', async ({page, browser, request, baseURL}) => {
+test('SSR cache has hits and is invalidated by CRUD without leaking user state', async ({page, browser, request, playwright, baseURL}) => {
     const username = await reader(request);
     await login(page, username);
     const headers = {Cookie: await rootCookie(page)};
@@ -59,7 +59,9 @@ test('SSR cache has hits and is invalidated by CRUD without leaking user state',
     const second = await request.get(path, {headers});
     expect(first.headers()['x-data-cache']).toBe('MISS');
     expect(second.headers()['x-data-cache']).toBe('HIT');
-    const admin = await (await authPost(request, api, 'login', {username: process.env.E2E_ADMIN_USER || 'e2e-admin', password: process.env.E2E_ADMIN_PASSWORD || 'e2e-admin-password'})).json();
+    const adminContext = await playwright.request.newContext();
+    const admin = await (await authPost(adminContext, api, 'login', {username: process.env.E2E_ADMIN_USER || 'e2e-admin', password: process.env.E2E_ADMIN_PASSWORD || 'e2e-admin-password'})).json();
+    await adminContext.dispose();
     const authorization = {Authorization: 'Bearer '+admin.accessToken};
     expect((await request.post(baseURL+'/api/students', {headers: authorization, data: {isu: 883901, fio: 'Иванов Иван Иванович', group:'M3301', notes:marker}})).status()).toBe(201);
     const changed = await request.get(path, {headers});

@@ -1,5 +1,7 @@
 import {createError, defineEventHandler, getCookie, getRequestURL, sendRedirect, setHeader, setResponseStatus} from 'h3';
 import {identity, SESSION_COOKIE, sessionTask} from '../utils/session';
+import {requestContext, statusOf} from '../utils/transport';
+import {canAccess, requiredRole} from '../../app/core/auth/access-rules';
 
 export default defineEventHandler(async event => {
   const url = getRequestURL(event), path = url.pathname;
@@ -8,19 +10,20 @@ export default defineEventHandler(async event => {
   if (/\.[a-z0-9]+$/i.test(path) || path.startsWith('/.')) throw createError({statusCode: 404, message: 'Not found'});
   setHeader(event, 'Cache-Control', 'private, no-store');
   setHeader(event, 'Vary', 'Cookie');
-  const protectedPage = /^\/(students(?:\/|$)|profile$|admin$)/.test(path);
+  const required = requiredRole(path);
+  const context = await requestContext(event);
   let user;
   if (getCookie(event, SESSION_COOKIE)) {
     try { user = await sessionTask(event, false, session => identity(event, session)); }
-    catch (error: any) {
-      if (error.statusCode !== 401 && protectedPage) {
+    catch (error: unknown) {
+      if (statusOf(error) !== 401 && required) {
         return sendRedirect(event, '/connection?returnUrl=' + encodeURIComponent(path + url.search), 302);
       }
     }
   }
-  (event.node.req as any).lr5 = {user: user || null};
-  if (protectedPage && !user) return sendRedirect(event, '/login?returnUrl=' + encodeURIComponent(path + url.search), 302);
-  if ((path === '/admin' || path === '/students/new' || /^\/students\/[^/]+\/edit$/.test(path)) && user?.role !== 'ADMIN')
+  event.node.req.lr5 = {user: user || null, context};
+  if (required && !user) return sendRedirect(event, '/login?returnUrl=' + encodeURIComponent(path + url.search), 302);
+  if (required && user && !canAccess(user.role, required))
     return sendRedirect(event, '/forbidden', 302);
   if (path === '/connection') setResponseStatus(event, 503);
   if (path === '/forbidden') setResponseStatus(event, 403);

@@ -1,6 +1,7 @@
 package ru.itmo.students.dto;
 
 /** External page numbers start at 1; conversion to Spring's zero-based pages belongs to the service. */
+@com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = ru.itmo.students.validation.StudentQueryDeserializer.class)
 public record StudentQueryRequest(
         Integer page, Integer limit, String search, String group,
         Integer dorm, Integer room, Boolean isForeigner, String sort,

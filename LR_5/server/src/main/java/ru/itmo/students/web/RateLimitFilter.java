@@ -12,10 +12,15 @@ import java.util.Map;
 public class RateLimitFilter extends OncePerRequestFilter {
     private final IpRateLimiter limiter;
     private final ApiErrorWriter errors;
+    private final ClientAddress addresses;
 
     public RateLimitFilter(IpRateLimiter limiter, ApiErrorWriter errors) {
+        this(limiter, errors, new ClientAddress(""));
+    }
+    public RateLimitFilter(IpRateLimiter limiter, ApiErrorWriter errors, ClientAddress addresses) {
         this.limiter = limiter;
         this.errors = errors;
+        this.addresses = addresses;
     }
 
     @Override
@@ -24,8 +29,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        // X-Forwarded-For is deliberately not trusted.
-        long retryAfter = limiter.check(request.getRemoteAddr());
+        long retryAfter = limiter.check(addresses.resolve(request));
         if (retryAfter > 0) {
             response.setHeader("Retry-After", Long.toString(retryAfter));
             errors.write(response, 429, new ApiError("Превышен лимит запросов", Map.of("retry_after", retryAfter)));

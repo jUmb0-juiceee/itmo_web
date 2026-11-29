@@ -2,6 +2,7 @@ import {inject} from '@angular/core';
 import {CanActivateFn, Router} from '@angular/router';
 import {catchError, map, of} from 'rxjs';
 import {AuthStore} from './auth.store';
+import {canAccess} from './access-rules';
 
 function checkAccess(adminOnly: boolean): CanActivateFn {
   return (_route, state) => {
@@ -10,7 +11,7 @@ function checkAccess(adminOnly: boolean): CanActivateFn {
     return auth.loadUser().pipe(
       map(user => {
         if (!user) return router.createUrlTree(['/login'], {queryParams: {returnUrl: state.url}});
-        return adminOnly && user.role !== 'ADMIN' ? router.createUrlTree(['/forbidden']) : true;
+        return !canAccess(user.role, adminOnly ? 'ADMIN' : 'USER') ? router.createUrlTree(['/forbidden']) : true;
       }),
       catchError(error => of(router.createUrlTree(error.status === 401 ? ['/login'] : ['/connection'], {
         queryParams: {returnUrl: state.url},

@@ -2,6 +2,9 @@ import {inject, makeStateKey, TransferState} from '@angular/core';
 import {HttpInterceptorFn, HttpResponse} from '@angular/common/http';
 import {REQUEST, RESPONSE} from '@analogjs/router/tokens';
 import {from, map, of} from 'rxjs';
+import type {PageData} from '../students/page-load.models';
+import type {FetchResponse} from 'ofetch';
+import type {SsrContext} from './ssr-context';
 
 /** Internal Analog loads; only the public page payload is transferred to hydration. */
 export const pageLoadInterceptor: HttpInterceptorFn = (request, next) => {
@@ -11,7 +14,7 @@ export const pageLoadInterceptor: HttpInterceptorFn = (request, next) => {
   const transfer = inject(TransferState);
   const url = new URL(request.urlWithParams, incoming ? 'http://' + incoming.headers.host : window.location.origin);
   const path = url.pathname + url.search;
-  const key = makeStateKey<any>('lr5-load:' + path);
+  const key = makeStateKey<PageData | null>('lr5-load:' + path);
   if (!incoming) {
     if (transfer.hasKey(key)) {
       const body = transfer.get(key, null); transfer.remove(key);
@@ -19,9 +22,10 @@ export const pageLoadInterceptor: HttpInterceptorFn = (request, next) => {
     }
     return next(request);
   }
-  const fetcher = (globalThis as any).$fetch;
-  return from(fetcher.raw(path, {headers: {cookie: incoming.headers.cookie || ''}}) as Promise<any>).pipe(map(response => {
-    const body = response._data;
+  const fetcher = (globalThis as typeof globalThis & {$fetch: {raw(path: string, options: {headers: Record<string, string>; context: {_platform: {lr5?: SsrContext}}}): Promise<FetchResponse<PageData>>}}).$fetch;
+  return from(fetcher.raw(path, {headers: {cookie: incoming.headers.cookie || ''}, context: {_platform: {lr5: incoming.lr5?.context}}})).pipe(map(response => {
+    const body = response._data as PageData | undefined;
+    if (!body) throw new Error('Missing Analog page load payload');
     transfer.set(key, body);
     if (outgoing) {
       if (body?.status >= 400) outgoing.statusCode = body.status;

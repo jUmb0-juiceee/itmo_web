@@ -1,5 +1,6 @@
+import type {PageData} from './page-load.models';
 import {isPlatformBrowser} from '@angular/common';
-import {computed, DestroyRef, effect, inject, Injectable, PLATFORM_ID, signal} from '@angular/core';
+import {afterNextRender, computed, DestroyRef, effect, inject, Injectable, Injector, PLATFORM_ID, signal} from '@angular/core';
 import {toObservable, toSignal} from '@angular/core/rxjs-interop';
 import {catchError, combineLatest, EMPTY, Observable, shareReplay, tap, of, startWith, Subject, switchMap} from 'rxjs';
 import {AuthStore} from '../auth/auth.store';
@@ -17,10 +18,10 @@ function initialQuery(): StudentsQuery {
 @Injectable({providedIn: 'root'})
 export class StudentsStore {
   private readonly api = inject(StudentsApi);
+  private readonly injector = inject(Injector);
   private readonly browser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly seeded = signal<ListState | null>(null);
   private seedKey = '';
-  private visited = false;
   private readonly details = new Map<number, Student>();
   private channel?: BroadcastChannel;
   private readonly auth = inject(AuthStore);
@@ -60,7 +61,7 @@ export class StudentsStore {
     effect(() => {
       const owner = this.auth.user()?.id;
       if (owner !== this.owner) {
-        this.owner = owner;
+        this.owner = owner; this.details.clear();
         this.seeded.set(null); this.seedKey = "";
         this.criteria.set(initialQuery());
       }
@@ -89,18 +90,19 @@ export class StudentsStore {
     const params = new URLSearchParams(Object.entries({...query.filters, search: query.search, sort: query.sort, page: query.page, limit: query.limit}).map(([key,value]) => [key,String(value)]));
     window.history.replaceState(window.history.state, '', '/students?' + params);
   }
-  seedPage(data: any): void {
+  seedPage(data: PageData): void {
+    this.details.clear();
     if (data.student) this.details.set(data.student.isu, data.student);
-    if (!data.list) return;
-    if (this.browser && this.visited && JSON.stringify(this.criteria()) !== JSON.stringify(initialQuery()) && JSON.stringify(data.query) === JSON.stringify(initialQuery())) { this.syncUrl(); return; }
-    this.visited = true;
+    if (!data.list || !data.query) return;
     this.criteria.set(data.query);
     this.seedKey = JSON.stringify(data.query);
     this.seeded.set({loading: false, result: data.list, error: ''});
+    if (this.browser) afterNextRender(() => this.syncUrl(), {injector: this.injector});
   }
+  readonly listParams = computed(() => { const query = this.query(); return {...query.filters, search: query.search, sort: query.sort, page: query.page, limit: query.limit}; });
   get(isu: number) { const value = this.details.get(isu); if (value) { this.details.delete(isu); return of(value); } return this.api.get(isu); }
   private write<T>(request: Observable<T>): Observable<T> {
-    return request.pipe(tap(() => { this.reload(); this.channel?.postMessage('changed'); }), shareReplay({bufferSize: 1, refCount: false}));
+    return request.pipe(tap(() => { this.details.clear(); this.reload(); this.channel?.postMessage('changed'); }), shareReplay({bufferSize: 1, refCount: false}));
   }
   create(student: StudentPayload) { return this.write(this.api.create(student)); }
   patch(isu: number, changes: Partial<StudentPayload>) { return this.write(this.api.patch(isu, changes)); }

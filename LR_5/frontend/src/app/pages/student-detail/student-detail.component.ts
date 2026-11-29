@@ -14,7 +14,7 @@ import {DeleteDialogComponent} from '../../shared/delete-dialog/delete-dialog.co
   imports: [RouterLink, DeleteDialogComponent],
   template: `
     <section class="card detail-card" [attr.aria-busy]="loading()">
-      <a class="back-link" routerLink="/students">← К списку студентов</a>
+      <a class="back-link" routerLink="/students" [queryParams]="store.listParams()">← К списку студентов</a>
       <h1>Досье студента</h1>
       @if (loading()) { <p class="notice" role="status">Загружаем данные…</p> }
       @if (error()) { <div role="alert" class="error"><p>{{ error() }}</p><button class="secondary" (click)="retry.next()">Повторить</button></div> }
@@ -66,7 +66,7 @@ export class StudentDetailComponent {
     if (!student || this.deletePending()) return;
     this.deletePending.set(true);
     this.store.delete(student.isu).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.deletePending.set(false))).subscribe({
-      next: () => void this.router.navigate(['/students']),
+      next: () => void this.router.navigate(['/students'], {queryParams: this.store.listParams()}),
       error: error => this.deleteError.set(errorMessage(error)),
     });
   }

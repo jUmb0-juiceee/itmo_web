@@ -6,14 +6,14 @@ import {API_URL, apiRequest} from '../api/api';
 import {AuthStore} from './auth.store';
 
 export const authInterceptor: HttpInterceptorFn = (request, next) => {
-  if (!apiRequest(request.url) || ['/auth/login', '/auth/register', '/auth/refresh'].some(path => request.url === API_URL + path)) {
+  if (!apiRequest(request.url) || request.url.includes('/_analog/') || ['/auth/login', '/auth/register', '/auth/refresh'].some(path => request.url === API_URL + path)) {
     return next(request);
   }
   const auth = inject(AuthStore);
   const router = inject(Router);
-  const session = auth.session();
-  if (!session) return next(request);
   const withToken = (token: string) => request.clone({setHeaders: {Authorization: `Bearer ${token}`}});
+  return auth.ready().pipe(switchMap(session => {
+  if (!session?.accessToken) return throwError(() => new HttpErrorResponse({status: 401}));
   return next(withToken(session.accessToken)).pipe(catchError(error => {
     if (!(error instanceof HttpErrorResponse) || error.status !== 401) return throwError(() => error);
     // Concurrent failures reuse the single rotation, or the token already rotated by it.
@@ -30,5 +30,6 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
         return throwError(() => refreshError);
       }),
     );
+  }));
   }));
 };

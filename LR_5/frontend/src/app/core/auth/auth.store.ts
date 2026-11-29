@@ -13,7 +13,7 @@ export class AuthStore {
   private readonly raw = new HttpClient(inject(HttpBackend));
   private readonly browser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly transfer = inject(TransferState);
-  private readonly req = inject(REQUEST, {optional: true}) as any;
+  private readonly req = inject(REQUEST, {optional: true});
   private readonly router = inject(Router);
   private readonly state = signal<Session | null>(null);
   private flight?: Observable<Session>;
@@ -72,10 +72,15 @@ export class AuthStore {
     return this.flight;
   }
   refresh(): Observable<Session> { return this.getSession(true); }
+  ready(): Observable<Session | null> {
+    if (!this.browser) return of(this.session());
+    if (this.flight || !this.initialized) return (this.flight || this.getSession(false)).pipe(
+      catchError(error => error.status === 401 ? of(null) : throwError(() => error)));
+    return of(this.session());
+  }
   loadUser(): Observable<User | null> {
     if (!this.browser) return of(this.user());
-    const ready = this.session()?.accessToken || this.initialized ? of(this.session()) : this.getSession(false);
-    return ready.pipe(switchMap(session => session ? this.http.get<User>('/api/auth/me') : of(null)),
+    return this.ready().pipe(switchMap(session => session ? this.http.get<User>('/api/auth/me') : of(null)),
       tap(user => { const session = this.session(); if (user && session) this.state.set({...session, user}); }),
       catchError(error => { if (error.status === 401) { this.clear(); return of(null); } return throwError(() => error); }));
   }

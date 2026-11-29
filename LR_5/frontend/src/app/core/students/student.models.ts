@@ -11,7 +11,7 @@ export interface Student {
 
 export interface StudentPage {
   data: Student[];
-  pagination: {page: number; total: number; total_pages: number; has_next: boolean; has_prev: boolean};
+  pagination: {page: number; limit: number; total: number; total_pages: number; has_next: boolean; has_prev: boolean};
 }
 
 export type StudentPayload = Student;

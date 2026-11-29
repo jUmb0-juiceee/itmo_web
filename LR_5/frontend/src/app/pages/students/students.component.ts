@@ -1,4 +1,4 @@
-import {Component, computed, DestroyRef, inject, signal} from '@angular/core';
+import {afterNextRender, Component, computed, DestroyRef, inject, signal} from '@angular/core';
 import {FormBuilder, FormControl, ReactiveFormsModule, Validators} from '@angular/forms';
 import {RouterLink} from '@angular/router';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
@@ -43,6 +43,12 @@ export class StudentsComponent {
   });
 
   constructor() {
+    const controls = [this.search, this.sort, this.limit, this.filters];
+    controls.forEach(control => control.disable({emitEvent: false}));
+    afterNextRender(() => this.auth.ready().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: session => { if (session?.accessToken) controls.forEach(control => control.enable({emitEvent: false})); },
+      error: () => {}, // The guard/connection page handles restoration errors.
+    }));
     this.search.valueChanges.pipe(debounceTime(300), distinctUntilChanged(), takeUntilDestroyed())
       .subscribe(search => this.store.setSearch(search));
     this.filters.valueChanges.pipe(debounceTime(300), takeUntilDestroyed())

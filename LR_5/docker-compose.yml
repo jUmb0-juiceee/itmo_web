@@ -27,6 +27,7 @@ services:
       IMPORT_STUDENTS_PATH: /app/import/students.initial.json
       IMPORT_STUDENTS_REPORT: /app/import/report.json
       RATE_LIMIT_MAX_REQUESTS: ${RATE_LIMIT_MAX_REQUESTS:-100}
+      PROXY_HMAC_SECRET: ${FRONTEND_SESSION_SECRET:?Set FRONTEND_SESSION_SECRET in .env}
       JPA_LOG_LEVEL: ${JPA_LOG_LEVEL:-WARNING}
       APP_LOG_LEVEL: ${APP_LOG_LEVEL:-INFO}
     ports:
@@ -49,6 +50,7 @@ services:
       HOST: 0.0.0.0
       PORT: 3000
       JAVA_API_URL: http://backend:8080
+      TRUSTED_EDGE_HOST: edge
       FRONTEND_SESSION_SECRET: ${FRONTEND_SESSION_SECRET:?Set FRONTEND_SESSION_SECRET in .env}
       FRONTEND_SESSION_DIR: /app/sessions
     volumes:

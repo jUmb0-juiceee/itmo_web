@@ -106,7 +106,7 @@ test('connection failure preserves the session and retry restores the page', asy
     await page.route('**/api/auth/me', route => route.abort());
     await page.getByRole('link', {name: 'Профиль', exact: true}).click();
     await expect(page.getByRole('heading', {name: 'Не удалось проверить сессию'})).toBeVisible();
-    expect((await page.context().cookies()).some(c => c.name === '__Secure-lr5_refresh')).toBe(true);
+    expect((await page.context().cookies()).some(c => c.name === '__Host-lr5_session')).toBe(true);
     await page.unroute('**/api/auth/me');
     await page.getByRole('link', {name: 'Повторить', exact: true}).click();
     await expect(page.getByRole('heading', {name: 'Мой профиль'})).toBeVisible();
@@ -147,8 +147,8 @@ test('JWTs stay out of storage; HttpOnly cookie restores guards and CSRF blocks 
     const responses = [];
     page.on('response', response => { if (/\/auth\/(login|refresh)$/.test(response.url())) responses.push(response.json()); });
     await login(page, username);
-    const cookie = (await page.context().cookies()).find(c => c.name === '__Secure-lr5_refresh');
-    expect(cookie).toMatchObject({httpOnly: true, secure: true, sameSite: 'Strict', path: '/api/auth'});
+    const cookie = (await page.context().cookies()).find(c => c.name === '__Host-lr5_session');
+    expect(cookie).toMatchObject({httpOnly: true, secure: true, sameSite: 'Strict', path: '/'});
     expect(await page.evaluate(() => document.cookie)).not.toContain('__Secure-lr5_refresh');
     expect(await page.evaluate(() => Object.values(sessionStorage).concat(Object.values(localStorage)).some(v => /accessToken|refreshToken/.test(v)))).toBe(false);
     expect((await page.request.post(api + '/auth/refresh')).status()).toBe(403);
@@ -158,11 +158,12 @@ test('JWTs stay out of storage; HttpOnly cookie restores guards and CSRF blocks 
     await page.goto('/profile');
     await expect(page.locator('dl')).toContainText(username);
     expect(restores).toBe(1);
-    const replacement = (await page.context().cookies()).find(c => c.name === '__Secure-lr5_refresh');
-    expect(replacement.value).toBeTruthy();
+    const replacement = (await page.context().cookies()).find(c => c.name === '__Host-lr5_session');
+    expect(replacement.value).toBe(cookie.value);
+    expect((await page.context().cookies()).some(c => c.name === '__Secure-lr5_refresh')).toBe(false);
     const rotated = await authPost(page.request, new URL('/api', page.url()).href, 'refresh');
     expect(rotated.status()).toBe(200);
-    expect((await page.context().cookies()).find(c => c.name === '__Secure-lr5_refresh').value).not.toBe(cookie.value);
+    expect((await page.context().cookies()).find(c => c.name === '__Host-lr5_session').value).toBe(cookie.value);
     for (const response of await Promise.all(responses)) expect(response).not.toHaveProperty('refreshToken');
     const other = await page.context().newPage();
     await Promise.all([page.reload(), other.goto('/profile')]);
@@ -172,5 +173,5 @@ test('JWTs stay out of storage; HttpOnly cookie restores guards and CSRF blocks 
 
     await page.getByRole('button', {name: '\u0412\u044b\u0439\u0442\u0438', exact: true}).click();
     await expect(page).toHaveURL(/\/login$/);
-    expect((await page.context().cookies()).some(c => c.name === '__Secure-lr5_refresh')).toBe(false);
+    expect((await page.context().cookies()).some(c => c.name === '__Host-lr5_session')).toBe(false);
 });

@@ -1,5 +1,5 @@
 <section class="card student-form-card" [attr.aria-busy]="loading() || pending()">
-  <a class="back-link" routerLink="/students">← К списку студентов</a>
+  <a class="back-link" routerLink="/students" [queryParams]="store.listParams()">← К списку студентов</a>
   <h1>{{ editing() ? 'Редактирование студента' : 'Новый студент' }}</h1>
   @if (loading()) { <p role="status" class="notice">Загружаем данные…</p> }
   @if (loadError()) {
@@ -22,7 +22,7 @@
         <p class="hint">До 500 символов. Поля со знаком * обязательны.</p>
         @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
         <div class="form-actions"><button class="primary" type="submit" [disabled]="pending() || loading()">{{ pending() ? 'Сохраняем…' : 'Сохранить' }}</button>
-          <a class="button secondary" [routerLink]="cancelRoute">Отмена</a>
+          <a class="button secondary" [routerLink]="cancelRoute" [queryParams]="cancelRoute.length === 1 ? store.listParams() : {}">Отмена</a>
         </div>
       </fieldset>
     </form>

@@ -150,6 +150,9 @@ def main():
             else:
                 run_logged([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests/launcher', '-v'], env, 'python.log')
                 report['python'] = True
+                project.ensure_frontend_dependencies(env)
+                run_logged(['node', '--test', 'tests/server/session.test.cjs'], env, 'server-session.log')
+                report['server_session'] = True
                 maven_args = [ROOT / 'server/mvnw.cmd', '-B', 'verify']
                 if args.checkpoint:
                     maven_args.append('-Dit.test=StudentApiIT,AuthApiIT,ApiDocumentationIT')

@@ -9,6 +9,7 @@ import shutil
 import sys
 import urllib.error
 import urllib.request
+from http.cookies import SimpleCookie
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import project
@@ -19,8 +20,10 @@ PROJECT = 'itmo-lr5-stack-tests'
 LOGS = ROOT / '.runtime/testing'
 
 
-def http(base, path, method='GET', data=None, token=None):
+def http(base, path, method='GET', data=None, token=None, cookies=None):
     headers = {'Content-Type': 'application/json'}
+    if cookies:
+        headers['Cookie'] = '; '.join(f'{key}={value}' for key, value in cookies.items())
     if token:
         headers['Authorization'] = 'Bearer ' + token
     if method == 'POST' and path.startswith('/api/auth/'):
@@ -32,6 +35,23 @@ def http(base, path, method='GET', data=None, token=None):
                                      data=json.dumps(data).encode() if data is not None else None)
     with urllib.request.urlopen(request, timeout=20) as response:
         return response.status, response.read(), response.headers
+
+
+def frontend_auth(base, action, data=None, cookies=None):
+    cookies = dict(cookies or {})
+    _, payload, headers = http(base, '/api/auth/csrf', cookies=cookies)
+    def collect(headers):
+        for raw in headers.get_all('Set-Cookie', []):
+            parsed = SimpleCookie(); parsed.load(raw)
+            cookies.update({key: value.value for key, value in parsed.items() if value.value})
+    collect(headers)
+    request = urllib.request.Request(base + '/api/auth/' + action, method='POST',
+        data=json.dumps(data).encode() if data is not None else b'', headers={
+            'Content-Type': 'application/json', 'X-XSRF-TOKEN': json.loads(payload)['token'],
+            'Cookie': '; '.join(f'{key}={value}' for key, value in cookies.items())})
+    with urllib.request.urlopen(request, timeout=20) as response:
+        collect(response.headers)
+        return json.loads(response.read()), cookies
 
 
 def main():
@@ -56,6 +76,7 @@ def main():
                IMPORT_STUDENTS_ENABLED='true', IMPORT_DIRECTORY=seed.as_posix(),
                E2E_EXTERNAL_SERVER='true', E2E_FRONTEND_PORT='15504',
                E2E_API_URL='http://127.0.0.1:15504/api', E2E_ADMIN_USER='e2e-admin',
+               E2E_JAVA_API_URL='http://127.0.0.1:18088/api',
                E2E_ADMIN_PASSWORD='e2e-admin-password')
     compose = ['docker', 'compose', '--project-name', PROJECT, '--env-file', str(ROOT / '.env.example'),
                '-f', str(project.COMPOSE_FILE)]
@@ -81,8 +102,14 @@ def main():
             report['browser'] = True
             env['JWT_ACCESS_TTL'] = '15m'
             env['JWT_REFRESH_TTL'] = '7d'
+            env['RATE_LIMIT_MAX_REQUESTS'] = '100'
             env['IMPORT_STUDENTS_ENABLED'] = 'false'
             run_logged([*compose, 'up', '-d'], env, 'stack-normal-ttl.log')
+            project.wait_healthy(compose, env)
+            run_logged([sys.executable, ROOT / 'testing/rate_limit.py'], env, 'stack-rate-limit.log', timeout=180)
+            report['normal_rate_limit'] = True
+            # Give subsequent contract tests a fresh ordinary 100/minute window.
+            run_logged([*compose, 'restart', 'backend'], env, 'stack-rate-reset.log')
             project.wait_healthy(compose, env)
             run_logged(['node', ROOT / 'node_modules/newman/bin/newman.js', 'run',
                         ROOT / 'server/docs/postman/LR5.postman_collection.json',
@@ -107,6 +134,8 @@ def main():
             token = session['accessToken']
             before = json.loads(http('http://127.0.0.1:18088', '/api/students?limit=1', token=token)[1])['pagination']['total']
             identity = json.loads(http('http://127.0.0.1:18088', '/api/auth/me', token=token)[1])
+            _, browser_cookies = frontend_auth(base, 'login', {'username': 'e2e-admin', 'password': env['E2E_ADMIN_PASSWORD']})
+            assert '__Secure-lr5_refresh' not in browser_cookies
             # Stop/start preserves data in the test project's own temporary named volume.
             run_logged([*compose, 'stop'], env, 'stack-stop.log')
             run_logged([*compose, 'up', '-d'], env, 'stack-restart.log')
@@ -114,6 +143,11 @@ def main():
             after = json.loads(http('http://127.0.0.1:18088', '/api/students?limit=1', token=token)[1])['pagination']['total']
             assert before == after
             assert identity == json.loads(http('http://127.0.0.1:18088', '/api/auth/me', token=token)[1])
+            assert 'e2e-admin' in http(base, '/profile', cookies=browser_cookies)[1].decode()
+            restored, browser_cookies = frontend_auth(base, 'session', cookies=browser_cookies)
+            assert restored['user']['username'] == 'e2e-admin' and restored['accessToken']
+            assert '__Secure-lr5_refresh' not in browser_cookies
+            report['restart_restores_frontend_session'] = True
             report['restart_preserves_data'] = True
             report['status'] = 'passed'
         finally:

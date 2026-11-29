@@ -340,7 +340,7 @@ def needs_build():
     return any(path.stat().st_mtime > JAR.stat().st_mtime for path in inputs)
 
 
-def build_frontend(env):
+def ensure_frontend_dependencies(env):
     frontend = ROOT / 'frontend'
     lockfile = frontend / 'package-lock.json'
     lock_hash = hashlib.sha256(lockfile.read_bytes()).hexdigest()
@@ -354,6 +354,11 @@ def build_frontend(env):
         if result.returncode:
             raise RuntimeError('Angular dependency installation failed; see frontend-install.log.')
         dependencies_marker.write_text(lock_hash + '\n')
+
+
+def build_frontend(env):
+    ensure_frontend_dependencies(env)
+    frontend = ROOT / 'frontend'
     inputs = [frontend / name for name in ('vite.config.ts', 'index.html', 'tsconfig.json', 'tsconfig.app.json', 'package.json', 'package-lock.json')]
     inputs += [path for folder in ('src', 'public') for path in (frontend / folder).rglob('*') if path.is_file()]
     digest = hashlib.sha256()

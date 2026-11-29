@@ -55,7 +55,9 @@ public class StudentInputParser {
         return query(body);
     }
 
-    public StudentQueryRequest query(JsonNode body) {
+    public StudentQueryRequest query(JsonNode body) { return parseQuery(body); }
+
+    public static StudentQueryRequest parseQuery(JsonNode body) {
         requireObject(body);
         int page = 1;
         int limit = 20;
@@ -83,12 +85,12 @@ public class StudentInputParser {
         return new StudentQueryRequest(page, limit, search, group, dorm, room, foreigner, sort, isu, fio, date, notes);
     }
 
-    private int paginationInteger(JsonNode node) {
+    private static int paginationInteger(JsonNode node) {
         if (!(node.isIntegralNumber() || node.isTextual())) throw new NumberFormatException();
         return Integer.parseInt(node.asText().strip());
     }
 
-    private Integer integer(JsonNode node, String field, Map<String, Object> errors) {
+    private static Integer integer(JsonNode node, String field, Map<String, Object> errors) {
         if (absent(node)) return null;
         if (node.isIntegralNumber() && node.canConvertToInt()) return node.intValue();
         if (node.isTextual()) {
@@ -99,14 +101,14 @@ public class StudentInputParser {
         return null;
     }
 
-    private String text(JsonNode node, String field, Map<String, Object> errors) {
+    private static String text(JsonNode node, String field, Map<String, Object> errors) {
         if (node == null || node.isNull()) return null;
         if (node.isTextual()) return node.textValue();
         errors.put(field, "Поле должно содержать строку.");
         return null;
     }
 
-    private Boolean bool(JsonNode node, String field, Map<String, Object> errors) {
+    private static Boolean bool(JsonNode node, String field, Map<String, Object> errors) {
         if (node == null || node.isNull()) return null;
         if (node.isBoolean()) return node.booleanValue();
         if (node.isTextual()) {
@@ -117,11 +119,11 @@ public class StudentInputParser {
         return null;
     }
 
-    private boolean absent(JsonNode node) {
+    private static boolean absent(JsonNode node) {
         return node == null || node.isNull() || (node.isTextual() && node.textValue().isBlank());
     }
 
-    private void requireObject(JsonNode body) {
+    private static void requireObject(JsonNode body) {
         if (body == null || !body.isObject()) throw new ApiException(HttpStatus.BAD_REQUEST, "Тело запроса должно быть JSON-объектом");
     }
 }
