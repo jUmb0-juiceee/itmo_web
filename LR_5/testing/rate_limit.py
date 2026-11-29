@@ -64,6 +64,12 @@ def main():
         assert request(JAVA, '/api/auth/csrf', signed('198.51.100.1', 'GET', '/api/auth/csrf'))[0] == 200
     assert request(JAVA, '/api/auth/csrf', signed('198.51.100.1', 'GET', '/api/auth/csrf'))[0] == 429
     assert request(JAVA, '/api/auth/csrf', signed('198.51.100.2', 'GET', '/api/auth/csrf'))[0] == 200
+    for _ in range(100):
+        headers = signed('198.51.100.3', 'GET', '/api/students')
+        headers['Authorization'] = 'Bearer invalid-token'
+        assert request(JAVA, '/api/students', headers)[0] == 401
+    assert request(JAVA, '/api/students', signed('198.51.100.3', 'GET', '/api/students'))[0] == 429
+    assert request(JAVA, '/api/students', signed('198.51.100.4', 'GET', '/api/students'))[0] == 401
     print('PASS: real 100/minute limit, two independent TCP clients through Nginx, independent signed IPs, forged X-Forwarded-For blocked, Retry-After preserved.')
 
 

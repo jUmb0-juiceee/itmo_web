@@ -27,6 +27,8 @@ export class StudentsStore {
   private readonly auth = inject(AuthStore);
   private owner = this.auth.user()?.id;
   private readonly reloadEvents = new Subject<void>();
+  private readonly detailChanges = new Subject<void>();
+  readonly detailChanges$ = this.detailChanges.asObservable();
   private readonly criteria = signal<StudentsQuery>(initialQuery());
   readonly query = this.criteria.asReadonly();
 
@@ -55,7 +57,7 @@ export class StudentsStore {
   constructor() {
     if (this.browser && typeof BroadcastChannel !== 'undefined') {
       this.channel = new BroadcastChannel('lr5-students');
-      this.channel.onmessage = () => this.reload();
+      this.channel.onmessage = () => { this.details.clear(); this.reload(); this.detailChanges.next(); };
       inject(DestroyRef).onDestroy(() => this.channel?.close());
     }
     effect(() => {

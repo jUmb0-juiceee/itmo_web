@@ -7,6 +7,7 @@ export default defineEventHandler(async event => {
   const url = getRequestURL(event), path = url.pathname;
   if (path === '/') return sendRedirect(event, '/students', 302);
   if (path.startsWith('/api/') || path.startsWith('/_analog/') || path.startsWith('/assets/') || ['/healthz', '/forrest_logo.png', '/forest.svg', '/stars.svg', '/favicon.ico'].includes(path)) return;
+  if (path.endsWith('/')) return sendRedirect(event, (path.replace(/\/+$/, '') || '/').replace(/^\/+/, '/') + url.search, 308);
   if (/\.[a-z0-9]+$/i.test(path) || path.startsWith('/.')) throw createError({statusCode: 404, message: 'Not found'});
   setHeader(event, 'Cache-Control', 'private, no-store');
   setHeader(event, 'Vary', 'Cookie');

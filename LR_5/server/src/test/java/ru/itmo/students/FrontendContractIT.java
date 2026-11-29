@@ -53,4 +53,15 @@ class FrontendContractIT {
         mvc.perform(delete("/api/students/884321")).andExpect(status().isNoContent());
         mvc.perform(get("/api/students/884321").header("If-None-Match", detail)).andExpect(status().isNotFound());
     }
+    @Test void conditionalQuerySupportsWeakTagsListsAndWildcardButDifferentBodiesHaveDifferentRepresentations() throws Exception {
+        var response=mvc.perform(request(HttpMethod.valueOf("QUERY"),"/api/students").contentType(MediaType.APPLICATION_JSON)
+                .content("{}")).andExpect(status().isOk()).andReturn().getResponse();
+        String tag=response.getHeader("ETag");
+        for(String condition:new String[]{"W/"+tag,"\"other\", W/"+tag,"*"})
+            mvc.perform(request(HttpMethod.valueOf("QUERY"),"/api/students").contentType(MediaType.APPLICATION_JSON)
+                    .content("{}").header("If-None-Match",condition)).andExpect(status().isNotModified())
+                    .andExpect(header().string("ETag",tag)).andExpect(content().string(""));
+        mvc.perform(request(HttpMethod.valueOf("QUERY"),"/api/students").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"limit\":7}").header("If-None-Match",tag)).andExpect(status().isOk());
+    }
 }

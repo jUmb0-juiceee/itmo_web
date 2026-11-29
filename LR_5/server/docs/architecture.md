@@ -163,7 +163,7 @@ SecurityFilterChain аутентифицирует access JWT через Spring 
 CorsFilter установлен в Security перед JWT и не регистрируется второй раз как
 отдельный servlet-фильтр. Отказы CORS также возвращают ApiError.
 
-RateLimitFilter стоит после Security и допускает 100 API-запросов за 60 секунд
+RateLimitFilter стоит перед Security и допускает 100 API-запросов за 60 секунд
 с одного IP. OPTIONS не учитывается, X-Forwarded-For не доверяется. ClientAddress
 принимает адрес от Analog только с HMAC-подписью метода, пути и времени (30 секунд);
 иначе используется адрес соединения. Analog доверяет forwarded IP только приватному

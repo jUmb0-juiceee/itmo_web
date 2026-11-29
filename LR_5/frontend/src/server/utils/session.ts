@@ -59,6 +59,7 @@ export async function locked<T>(id: string, task: () => Promise<T>): Promise<T> 
 export async function sessionTask<T>(event: H3Event, create: boolean, task: (session: Session) => Promise<T>): Promise<T> {
   startCleanup();
   let id = getCookie(event, SESSION_COOKIE);
+  const newId = !id || !/^[a-f0-9]{64}$/.test(id);
   if (!id || !/^[a-f0-9]{64}$/.test(id)) {
     if (!create) throw createError({statusCode: 401, message: 'Authentication required'});
     id = randomBytes(32).toString('hex');
@@ -67,16 +68,20 @@ export async function sessionTask<T>(event: H3Event, create: boolean, task: (ses
   return locked(id, async () => {
     let session = await load(id!);
     if (!session) {
-      if (!create) throw createError({statusCode: 401, message: 'Session expired'});
+      if (!create) {
+        if (isAuthMutation(event)) clearCookies(event);
+        throw createError({statusCode: 401, message: 'Session expired'});
+      }
       session = {id: id!, until: Date.now() + anonymousTtl * 1000};
     }
     const previous = JSON.stringify({refresh: session.refresh, until: session.until});
-    try { return await task(session); } finally {
+    let completed = false;
+    try { const result = await task(session); completed = true; return result; } finally {
       if (session.deleted) { await unlink(file(session.id)).catch(() => {}); memory.delete(session.id); }
       else {
         if (session.access) memory.set(session.id, {access: session.access, accessUntil: session.accessUntil, user: session.user});
         if (session.refresh && (previous !== JSON.stringify({refresh: session.refresh, until: session.until}) || create)) await save(session);
-        setSessionCookie(event, session);
+        if (newId && !session.refresh && completed) setSessionCookie(event, session);
       }
       if (getCookie(event, REFRESH_COOKIE)) deleteCookie(event, REFRESH_COOKIE, {...cookieOptions, path: '/api/auth'});
     }
@@ -85,7 +90,7 @@ export async function sessionTask<T>(event: H3Event, create: boolean, task: (ses
 export function csrf(event: H3Event, session: Session): string {
   const nonce = createHmac('sha256', key()).update('csrf:' + session.id).digest('base64url');
   const token = nonce + '.' + createHmac('sha256', key()).update(session.id + ':' + nonce).digest('base64url');
-  setCookie(event, CSRF_COOKIE, token, {...cookieOptions, path: '/api/auth'});
+  if (getCookie(event, CSRF_COOKIE) !== token) setCookie(event, CSRF_COOKIE, token, {...cookieOptions, path: '/api/auth'});
   return token;
 }
 export function checkCsrf(event: H3Event, session: Session) {
@@ -110,24 +115,26 @@ export async function accept(event: H3Event, session: Session, response: Respons
   if (!refresh) throw new Error('Java did not return a refresh cookie');
   session.access = result.accessToken; session.refresh = refresh; session.user = result.user;
   session.accessUntil = Date.now() + result.expiresIn * 1000;
-  session.until = Date.now() + result.refreshExpiresIn * 1000;
-  setSessionCookie(event, session);
+  const expires = Date.now() + result.refreshExpiresIn * 1000;
+  // Rotation must not extend the vault past the original browser cookie lifetime.
+  session.until = session.until > 0 ? Math.min(session.until, expires) : expires;
   return result;
 }
 export async function login(event: H3Event, previous: Session, body: unknown) {
   const response = await javaAuth(event, 'login', body);
-  const next: Session = {id: randomBytes(32).toString('hex'), until: Date.now() + anonymousTtl * 1000};
+  const next: Session = {id: randomBytes(32).toString('hex'), until: 0};
   const result = await accept(event, next, response);
+  if (previous.refresh) await javaAuth(event, 'logout', undefined, previous.refresh);
   await save(next);
   memory.set(next.id, {access: next.access, accessUntil: next.accessUntil, user: next.user});
-  if (previous.refresh) await javaAuth(event, 'logout', undefined, previous.refresh);
+  setSessionCookie(event, next);
   previous.deleted = true;
   return result;
 }
 export async function rotate(event: H3Event, session: Session) {
-  if (!session.refresh) throw createError({statusCode: 401, message: 'Authentication required'});
+  if (!session.refresh) { invalidateSession(event, session); throw createError({statusCode: 401, message: 'Authentication required'}); }
   const response = await javaAuth(event, 'refresh', undefined, session.refresh);
-  if (response.status === 401) { session.access = undefined; session.refresh = undefined; session.user = undefined; }
+  if (response.status === 401) invalidateSession(event, session);
   return accept(event, session, response);
 }
 export async function access(event: H3Event, session: Session) {
@@ -152,10 +159,21 @@ async function verifyIdentity(event: H3Event, session: Session): Promise<User> {
 export async function logout(event: H3Event, session: Session) {
   if (session.refresh) {
     const response = await javaAuth(event, 'logout', undefined, session.refresh);
-    if (!response.ok) throw createError({statusCode: response.status, message: 'Logout failed'});
+    if (!response.ok && response.status !== 401) throw createError({statusCode: response.status, message: 'Logout failed'});
   }
+  invalidateSession(event, session);
+}
+function isAuthMutation(event: H3Event) {
+  return event.method === 'POST' && (event.node.req.url || '').split('?')[0].startsWith('/api/auth/');
+}
+function invalidateSession(event: H3Event, session: Session) {
   session.deleted = true;
-  session.user = undefined; session.access = undefined; session.refresh = undefined;
+  session.user = undefined; session.access = undefined; session.refresh = undefined; session.accessUntil = undefined;
+  // Auth writes are serialized by Web Locks. A delayed SSR response must never
+  // erase a cookie belonging to a newer login; its redirected bootstrap clears it.
+  if (isAuthMutation(event)) clearCookies(event);
+}
+function clearCookies(event: H3Event) {
   deleteCookie(event, REFRESH_COOKIE, {...cookieOptions, path: '/api/auth'});
   deleteCookie(event, SESSION_COOKIE, {...cookieOptions, path: '/'});
   deleteCookie(event, CSRF_COOKIE, {...cookieOptions, path: '/api/auth'});

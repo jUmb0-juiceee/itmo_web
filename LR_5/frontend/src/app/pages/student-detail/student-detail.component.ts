@@ -2,7 +2,7 @@ import {StudentsStore} from '../../core/students/students.store';
 import {Component, DestroyRef, inject, signal} from '@angular/core';
 import {ActivatedRoute, Router, RouterLink} from '@angular/router';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
-import {catchError, finalize, of, Subject, startWith, switchMap} from 'rxjs';
+import {catchError, finalize, merge, of, Subject, startWith, switchMap} from 'rxjs';
 import {AuthStore} from '../../core/auth/auth.store';
 import {Student} from '../../core/students/student.models';
 import {errorMessage} from '../../core/api/api-error';
@@ -50,7 +50,7 @@ export class StudentDetailComponent {
   readonly calendarLabel = calendarLabel;
 
   constructor() {
-    (this.route.parent || this.route).paramMap.pipe(switchMap(params => this.retry.pipe(startWith(undefined), switchMap(() => {
+    (this.route.parent || this.route).paramMap.pipe(switchMap(params => merge(this.retry, this.store.detailChanges$).pipe(startWith(undefined), switchMap(() => {
       this.loading.set(true);
       this.student.set(null);
       this.error.set('');

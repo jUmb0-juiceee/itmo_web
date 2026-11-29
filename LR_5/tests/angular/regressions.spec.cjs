@@ -2,8 +2,8 @@ const {test,expect}=require('@playwright/test');
 const {authPost}=require('./auth-api.cjs');
 const java=process.env.E2E_JAVA_API_URL || 'http://127.0.0.1:18087/api';
 const admin={username:process.env.E2E_ADMIN_USER||'e2e-admin',password:process.env.E2E_ADMIN_PASSWORD||'e2e-admin-password'};
-async function login(page) {
- await page.goto('/login');await page.locator('#username').fill(admin.username);await page.locator('#password').fill(admin.password);
+async function login(page,credentials=admin) {
+ await page.goto('/login');await page.locator('#username').fill(credentials.username);await page.locator('#password').fill(credentials.password);
  await page.locator('button[type=submit]').click();await expect(page).toHaveURL(/\/students(?:\?|$)/);
 }
 async function token(request,base) {const r=await authPost(request,base,'login',admin);expect(r.status()).toBe(200);return (await r.json()).accessToken;}
@@ -95,4 +95,44 @@ test('protected CSR reads wait for bootstrap and never send an empty bearer toke
  const response=page.waitForResponse(r=>r.url().includes('/api/students?')&&r.status()===200);
  await page.locator('#student-search').fill('bootstrap-ready');await response;
  for(const request of protectedReads)expect(request.headers().authorization).toMatch(/^Bearer .+/);
+});
+
+test('late SSR response cannot replace cookie after logout and login as another user',async({page,request,baseURL})=>{
+ const reader={username:'late_'+Date.now(),password:'late-reader-password'};
+ expect((await authPost(request,baseURL+'/api','register',{...reader,email:reader.username+'@example.org'})).status()).toBe(201);
+ await login(page);const oldId=(await page.context().cookies()).find(c=>c.name==='__Host-lr5_session').value;
+ const other=await page.context().newPage();let release,arrived;const gate=new Promise(r=>release=r),ready=new Promise(r=>arrived=r);
+ await other.route('**/profile?late=1',async route=>{
+  const response=await route.fetch();expect(response.headers()['set-cookie']).toBeUndefined();arrived();await gate;await route.fulfill({response});
+ });
+ const navigation=other.goto(baseURL+'/profile?late=1');await ready;
+ await page.locator('header button').click();await expect(page).toHaveURL(/\/login$/);await login(page,reader);
+ const newId=(await page.context().cookies()).find(c=>c.name==='__Host-lr5_session').value;expect(newId).not.toBe(oldId);
+ release();await navigation;await expect(other.locator('dl')).toContainText(reader.username);
+ expect((await page.context().cookies()).find(c=>c.name==='__Host-lr5_session').value).toBe(newId);
+ await page.goto('/profile');await expect(page.locator('dl')).toContainText(reader.username);await other.close();
+});
+
+test('open dossier revalidates when another tab updates or deletes the student',async({page,request,baseURL})=>{
+ await seed(request,[{isu:887505,notes:'before-other-tab'}]);
+ try {
+  await login(page);const other=await page.context().newPage();await other.goto(baseURL+'/students/887505');await expect(other.locator('.notes-full')).toHaveText('before-other-tab');
+  await page.goto('/students/887505/edit');await page.locator('#student-notes').fill('after-other-tab');await page.locator('button[type=submit]').click();
+  await expect(other.locator('.notes-full')).toHaveText('after-other-tab');
+  await page.getByRole('button',{name:'Удалить студента'}).click();await page.getByRole('dialog').getByRole('button',{name:'Удалить',exact:true}).click();
+  await expect(other.getByRole('alert')).toContainText(/не найден/);await expect(other.locator('dl')).toHaveCount(0);await other.close();
+ } finally {await remove(request,[887505]);}
+});
+
+test('trailing slashes normalize before access checks and QUERY validators preserve 304',async({page,baseURL})=>{
+ const response=await page.request.get(baseURL+'/profile/',{maxRedirects:0});expect(response.status()).toBe(308);expect(response.headers().location).toBe('/profile');
+ await login(page);
+ const normalized=await page.request.get(baseURL+'/students/?limit=10',{maxRedirects:0});expect(normalized.status()).toBe(308);expect(normalized.headers().location).toBe('/students?limit=10');
+ const query=()=>page.request.fetch(baseURL+'/api/students',{method:'QUERY',data:{limit:7}});
+ const first=await query();expect(first.status()).toBe(200);const tag=first.headers().etag;expect(tag).toBeTruthy();
+ for(const condition of ['W/'+tag,'"other", W/'+tag,'*']) {
+  const conditional=await page.request.fetch(baseURL+'/api/students',{method:'QUERY',data:{limit:7},headers:{'If-None-Match':condition}});
+  expect(conditional.status()).toBe(304);expect(await conditional.body()).toHaveLength(0);expect(conditional.headers().etag).toBe(tag);
+ }
+ const changed=await page.request.fetch(baseURL+'/api/students',{method:'QUERY',data:{limit:10},headers:{'If-None-Match':tag}});expect(changed.status()).toBe(200);
 });

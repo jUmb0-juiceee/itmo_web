@@ -27,7 +27,7 @@ public class RateLimitConfiguration {
             @Value("${PROXY_HMAC_SECRET:}") String secret) {
         var registration = new FilterRegistrationBean<>(new RateLimitFilter(limiter, errors, new ClientAddress(secret)));
         registration.addUrlPatterns("/api/*");
-        registration.setOrder(-90); // After the Spring Security filter (-100).
+        registration.setOrder(-110); // Before Spring Security (-100), including invalid/absent JWTs.
         return registration;
     }
 }

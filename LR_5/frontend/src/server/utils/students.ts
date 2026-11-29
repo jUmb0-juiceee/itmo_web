@@ -23,9 +23,10 @@ export async function studentResponse(event: H3Event, path: string, init: Reques
   const key = keyFor(path, method, init.body ? JSON.parse(String(init.body)) : undefined);
   const entry = cache.get(key);
   const headers = new Headers(init.headers);
-  if (readable && entry && entry.until > Date.now()) headers.set('If-None-Match', entry.etag);
+  const clientConditional = headers.has('If-None-Match');
+  if (!clientConditional && readable && entry && entry.until > Date.now()) headers.set('If-None-Match', entry.etag);
   const response = await java(event, path, {...init, headers});
-  if (response.status === 304 && entry) {
+  if (response.status === 304 && entry && !clientConditional) {
     setHeader(event, 'X-Data-Cache', 'HIT');
     return new Response(entry.body, {headers: {'Content-Type': 'application/json', ETag: entry.etag}});
   }

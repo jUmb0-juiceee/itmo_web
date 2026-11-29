@@ -17,6 +17,7 @@ test('frontend session, request scope and revalidation regressions', async t => 
   delete process.env.TRUSTED_EDGE_HOST;
   let meCalls = 0, rotations = 0, revocations = 0, version = 1, reads = 0;
   let lastHeaders, release;
+  let refreshFailure = 0;
   const java = http.createServer(async (req, res) => {
     lastHeaders = req.headers;
     res.setHeader('Content-Type', 'application/json');
@@ -24,6 +25,10 @@ test('frontend session, request scope and revalidation regressions', async t => 
     if (req.url === '/api/auth/me') { meCalls++; return res.end('{"id":1,"username":"reader","email":"reader@example.org","role":"USER"}'); }
     if (req.url === '/api/auth/logout') { revocations++; res.statusCode = 204; return res.end(); }
     if (req.url === '/api/auth/login' || req.url === '/api/auth/refresh') {
+      if (req.url.endsWith('/refresh') && refreshFailure) {
+        if (refreshFailure === -1) return req.socket.destroy();
+        res.statusCode=refreshFailure;return res.end('{"error":"Refresh rejected"}');
+      }
       rotations++; res.setHeader('Set-Cookie', '__Secure-lr5_refresh=refresh-'+rotations+'; HttpOnly; Secure; Path=/api/auth');
       return res.end(JSON.stringify({accessToken: 'access-'+rotations, expiresIn: 3, refreshExpiresIn: 60, user: {id:1,username:'reader',email:'reader@example.org',role:'USER'}}));
     }
@@ -52,6 +57,9 @@ test('frontend session, request scope and revalidation regressions', async t => 
     return JSON.parse(Buffer.concat([cipher.update(Buffer.from(body,'base64')),cipher.final()]).toString());
   };
   let id;
+  const authEvent=(action,cookie)=>{const e=event(cookie?{cookie:'__Host-lr5_session='+cookie}:{});e.node.req.method='POST';e.node.req.url='/api/auth/'+action;return e;};
+  const cookies=e=>{const value=e.node.res.getHeader('set-cookie');return Array.isArray(value)?value:value?[value]:[];};
+  const newLogin=async()=>{const e=authEvent('login');await sessions.sessionTask(e,true,s=>sessions.login(e,s,{}));return cookies(e).find(c=>c.startsWith('__Host-lr5_session=')).split(';')[0].split('=')[1];};
   try {
     await t.test('one identity call per SSR context, including internal fetch context', async () => {
       const e=event(); const session={id:'a'.repeat(64),access:'access',accessUntil:Date.now()+10000,until:Date.now()+60000};
@@ -83,6 +91,8 @@ test('frontend session, request scope and revalidation regressions', async t => 
       const e2=event({cookie:'__Host-lr5_session='+id});
       await sessions.sessionTask(e2,false,s=>sessions.rotate(e2,s));
       assert.equal((await decode(id+'.json')).refresh,'refresh-2');
+      assert.equal(e2.node.res.getHeader('set-cookie'),undefined);
+      assert.ok((await decode(id+'.json')).until<=record.until);
     });
     await t.test('CSRF is bound to the opaque session and logout removes its file', async () => {
       const e=event();const s={id,until:Date.now()+60000};const token=sessions.csrf(e,s);
@@ -102,11 +112,43 @@ test('frontend session, request scope and revalidation regressions', async t => 
       await fs.utimes(temporary,new Date(0),new Date(0));
       await sessions.cleanupSessions();assert.deepEqual(await fs.readdir(directory),[]);
     });
+    await t.test('definitive refresh 401 deletes vault and auth cookies; old session cannot restore',async()=>{
+      const current=await newLogin();const e=authEvent('refresh',current);refreshFailure=401;
+      try {await assert.rejects(sessions.sessionTask(e,false,s=>sessions.rotate(e,s)),{statusCode:401});}
+      finally {refreshFailure=0;}
+      await assert.rejects(fs.access(path.join(directory,current+'.json')));
+      assert.ok(cookies(e).some(c=>c.startsWith('__Host-lr5_session=')&&c.includes('Max-Age=0')));
+      const retry=authEvent('session',current);
+      await assert.rejects(sessions.sessionTask(retry,false,s=>sessions.access(retry,s)),{statusCode:401});
+    });
+    await t.test('temporary refresh failures preserve exact vault, memory and cookie',async()=>{
+      const current=await newLogin();const name=path.join(directory,current+'.json');const original=await fs.readFile(name,'utf8');
+      for(const failure of [503,-1]){
+        refreshFailure=failure;const e=authEvent('refresh',current);
+        try {await assert.rejects(sessions.sessionTask(e,false,s=>sessions.rotate(e,s)));} finally {refreshFailure=0;}
+        assert.equal(await fs.readFile(name,'utf8'),original);assert.deepEqual(cookies(e),[]);
+        await sessions.sessionTask(event({cookie:'__Host-lr5_session='+current}),false,async s=>{assert.ok(s.access);assert.ok(s.refresh);});
+      }
+      const out=authEvent('logout',current);await sessions.sessionTask(out,false,s=>sessions.logout(out,s));
+    });
+    await t.test('delayed SSR headers cannot overwrite a later login or erase its cookie on 401',async()=>{
+      const current=await newLogin();const read=event({cookie:'__Host-lr5_session='+current});
+      await sessions.sessionTask(read,false,s=>sessions.identity(read,s));assert.deepEqual(cookies(read),[]);
+      const rejected=event({cookie:'__Host-lr5_session='+current});refreshFailure=401;
+      try {await assert.rejects(sessions.sessionTask(rejected,false,s=>sessions.rotate(rejected,s)),{statusCode:401});} finally {refreshFailure=0;}
+      assert.deepEqual(cookies(rejected),[]);
+      const next=await newLogin();assert.notEqual(current,next);
+      assert.deepEqual(cookies(read),[]);assert.deepEqual(cookies(rejected),[]);
+      await sessions.sessionTask(event({cookie:'__Host-lr5_session='+next}),false,s=>sessions.identity(event(),s));
+      const out=authEvent('logout',next);await sessions.sessionTask(out,false,s=>sessions.logout(out,s));
+    });
     await t.test('SSR/CSR GET/QUERY share keys; Java changes and concurrent reads revalidate', async () => {
       const init={headers:{Authorization:'Bearer access'}};const before=reads;
       const first=await students.studentResponse(event(),'/api/students?page=1',init);assert.equal((await first.json()).version,1);
       const e=event();await students.studentResponse(e,'/api/students',{...init,method:'QUERY',body:'{"limit":20,"page":1}'});
       assert.equal(e.node.res.getHeader('X-Data-Cache'),'HIT');assert.equal(reads-before,2);
+      const clientConditional=await students.studentResponse(event(),'/api/students',{headers:{...init.headers,'If-None-Match':'"1"'}});
+      assert.equal(clientConditional.status,304);assert.equal(await clientConditional.text(),'');
       version=2;const changed=await students.studentResponse(event(),'/api/students',init);assert.equal((await changed.json()).version,2);
       let unblock;release=new Promise(resolve=>unblock=resolve);
       const old=students.studentResponse(event(),'/api/students/123456',init);

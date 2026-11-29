@@ -57,7 +57,9 @@ export default defineEventHandler(async event => {
 
     const proxy = async (token?: string) => {
       const response = await studentResponse(event, path + url.search, {method,
-        headers: {...(token ? {Authorization: token} : {}), 'Content-Type': getHeader(event, 'content-type') || 'application/json'},
+        headers: {...(token ? {Authorization: token} : {}),
+          ...(getHeader(event, 'if-none-match') ? {'If-None-Match': getHeader(event, 'if-none-match')!} : {}),
+          'Content-Type': getHeader(event, 'content-type') || 'application/json'},
         body: body === undefined ? undefined : JSON.stringify(body)});
       copyResponse(event, response);
       return response.status === 204 ? null : method === 'HEAD' ? '' : response.text();
