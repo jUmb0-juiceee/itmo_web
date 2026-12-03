@@ -1,0 +1,40 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+/.runtime/
+/.runtime-from-lr5/
+/server/docs/postman/local.postman_environment.json
+
+# Build output and downloaded tools
+/server/target/
+/.tools/
+/node_modules/
+/frontend/node_modules/
+/frontend/dist/
+/frontend/.angular/
+/test-results/
+/playwright-report/
+
+# Local IDE settings
+/server/.idea/
+/server/.settings/
+/server/.classpath
+/server/.project
+
+# Local Python environments, databases and caches
+/venv/
+/.venv/
+*.sqlite3
+*.sqlite3-journal
+*.sqlite3-wal
+*.sqlite3-shm
+__pycache__/
+*.py[cod]
+
+/frontend/.nitro/
+/frontend/.analog/
+/frontend/.output/
+
+.sessions/
+/frontend/.vite/

@@ -1,0 +1,30 @@
+<section class="card student-form-card" [attr.aria-busy]="loading() || pending()">
+  <a class="back-link" routerLink="/students" [queryParams]="store.listParams()">← К списку студентов</a>
+  <h1>{{ editing() ? 'Редактирование студента' : 'Новый студент' }}</h1>
+  @if (loading()) { <p role="status" class="notice">Загружаем данные…</p> }
+  @if (loadError()) {
+    <p role="alert" class="error">{{ loadError() }}</p>
+  } @else {
+    <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+      <fieldset [disabled]="loading() || pending() || !interactive()">
+        <div class="fields-grid">
+          <app-form-field name="student-isu" label="ИСУ *" type="number" [control]="form.controls.isu" [min]="100000" [max]="999999" [step]="1" [error]="fields()['isu'] || ''" />
+          <app-form-field name="student-group" label="Группа *" [control]="form.controls.group" [maxlength]="5" patternMessage="Заглавная латинская буква и 4 цифры, например M3301." [error]="fields()['group'] || ''" />
+          <div class="full-width"><app-form-field name="student-fio" label="ФИО *" [control]="form.controls.fio" [maxlength]="150" patternMessage="Три слова на русском языке, каждое с заглавной буквы." [error]="fields()['fio'] || ''" /></div>
+          <app-form-field name="student-dorm" label="Общежитие" type="number" [control]="form.controls.dorm" [min]="1" [max]="999" [step]="1" [error]="fields()['dorm'] || ''" />
+          <app-form-field name="student-room" label="Комната" type="number" [control]="form.controls.room" [min]="1" [max]="9999" [step]="1" [error]="fields()['room'] || ''" />
+          <app-form-field name="student-date" label="Дата заселения" type="date" [control]="form.controls.date" min="2000-01-01" max="9999-12-31" [error]="fields()['date'] || ''" />
+          <label class="checkbox-field"><input type="checkbox" formControlName="isForeigner">Иностранный студент</label>
+        </div>
+        <p class="hint">Общежитие, комната и дата заселения заполняются вместе. Чтобы очистить заселение, очистите все три поля.</p>
+        @if (form.touched && form.hasError('settlement')) { <p class="error" role="alert">Заполните общежитие, комнату и дату вместе либо оставьте все три поля пустыми.</p> }
+        <app-form-field name="student-notes" label="Заметки" [control]="form.controls.notes" [multiline]="true" [error]="fields()['notes'] || ''" />
+        <p class="hint">До 500 символов. Поля со знаком * обязательны.</p>
+        @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
+        <div class="form-actions"><button class="primary" type="submit" [disabled]="pending() || loading()">{{ pending() ? 'Сохраняем…' : 'Сохранить' }}</button>
+          <a class="button secondary" [routerLink]="cancelRoute" [queryParams]="cancelRoute.length === 1 ? store.listParams() : {}">Отмена</a>
+        </div>
+      </fieldset>
+    </form>
+  }
+</section>
