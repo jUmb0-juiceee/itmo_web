@@ -32,6 +32,7 @@ export class AppComponent {
   readonly navigating = signal(false);
 
   constructor() {
+    inject(RealtimeStore);
     const destroy = inject(DestroyRef);
     afterNextRender(() => this.router.events.pipe(takeUntilDestroyed(destroy)).subscribe(event => {
       if (event instanceof NavigationStart) this.navigating.set(true);
@@ -45,3 +46,4 @@ export class AppComponent {
     this.auth.logout().subscribe({next: () => void this.router.navigate(['/login']), error: error => this.logoutError.set(errorMessage(error))});
   }
 }
+import {RealtimeStore} from './core/realtime/realtime.store';

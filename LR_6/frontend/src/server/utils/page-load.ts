@@ -5,6 +5,7 @@ import {statusOf} from './transport';
 import {canAccess, requiredRole} from '../../app/core/auth/access-rules';
 import type {PageData} from '../../app/core/students/page-load.models';
 import type {Student, StudentFilters, StudentPage, StudentsQuery} from '../../app/core/students/student.models';
+import {DEFAULT_STUDENT_SORT} from '../../app/core/students/student.models';
 
 const fields = ['isu', 'fio', 'group', 'dorm', 'room', 'date', 'isForeigner', 'notes'] as const;
 export async function pageLoad(event: H3Event, kind: 'list' | 'detail' | 'edit', params: Record<string, unknown>): Promise<PageData> {
@@ -21,7 +22,9 @@ export async function pageLoad(event: H3Event, kind: 'list' | 'detail' | 'edit',
       const raw = Object.fromEntries(getRequestURL(event).searchParams);
       // Send original scalar values to Java; never coerce invalid input into valid filters.
       const criteria: Record<string, string> = {};
-      for (const key of [...fields, 'page', 'limit', 'sort', 'search']) if (key in raw) criteria[key] = raw[key];
+      for (const key of [...fields, 'page', 'limit', 'search']) if (key in raw) criteria[key] = raw[key];
+      const sort = raw['sort']?.trim() || DEFAULT_STUDENT_SORT;
+      criteria['sort'] = sort;
       const useQuery = fields.filter(key => criteria[key]?.trim()).length > 2;
       const read = () => useQuery
         ? students<StudentPage>(event, session, '/api/students', 'QUERY', criteria)
@@ -34,7 +37,7 @@ export async function pageLoad(event: H3Event, kind: 'list' | 'detail' | 'edit',
         const value = raw[key]?.trim();
         if (value) Object.assign(filters, {[key]: ['isu', 'dorm', 'room'].includes(key) ? Number(value) : key === 'isForeigner' ? value.toLowerCase() === 'true' : value});
       }
-      const query: StudentsQuery = {filters, search: raw['search']?.trim() || '', sort: raw['sort']?.trim() || 'isu,asc', page: result.pagination.page, limit: result.pagination.limit};
+      const query: StudentsQuery = {filters, search: raw['search']?.trim() || '', sort, page: result.pagination.page, limit: result.pagination.limit};
       return {user, query, list: result, status: 200};
     });
   } catch (error: unknown) { return failure(event, statusOf(error)); }

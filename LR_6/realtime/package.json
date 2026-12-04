@@ -1,0 +1,9 @@
+{
+  "name": "lr6-realtime",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "pg": "8.23.1",
+    "werift": "0.29.3"
+  }
+}

@@ -219,9 +219,12 @@ def up(settings):
     prefix = ['docker', 'compose', '--project-name', PROJECT, '--env-file', str(ENV_FILE), '-f', str(COMPOSE_FILE)]
     env = {**os.environ, **settings}
     try:
-        result = command([*prefix, 'up', '-d'], env=env, timeout=90)
+        result = command([*prefix, 'up', '-d'], env=env, timeout=90, capture=True)
+        (RUNTIME / 'docker-start.log').write_text(result.stdout + result.stderr, encoding='utf-8')
         if result.returncode:
-            raise RuntimeError('Docker startup failed; inspect docker compose logs.')
+            lines = (result.stderr or result.stdout).strip().splitlines()
+            detail = lines[-1] if lines else 'Docker Compose returned no diagnostic.'
+            raise RuntimeError(f'Docker startup failed: {detail}\nDetails: .runtime/docker-start.log')
     except subprocess.TimeoutExpired:
         # Some Desktop/Compose versions leave the CLI waiting after services are ready.
         wait_healthy(prefix, env, timeout=0)

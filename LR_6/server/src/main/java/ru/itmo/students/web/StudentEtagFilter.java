@@ -16,6 +16,7 @@ import java.util.HexFormat;
 public class StudentEtagFilter extends OncePerRequestFilter {
     @Override protected boolean shouldNotFilter(HttpServletRequest request) {
         return !request.getRequestURI().startsWith("/api/students")
+                || request.getRequestURI().equals("/api/students/export-snapshot")
                 || !(request.getMethod().equals("GET") || request.getMethod().equals("QUERY"));
     }
     @Override protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)

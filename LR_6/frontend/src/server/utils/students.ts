@@ -9,7 +9,7 @@ function keyFor(path: string, method: string, body?: unknown) {
   if (url.pathname !== '/api/students') return url.pathname;
   const values = method === 'QUERY' && body && typeof body === 'object'
     ? Object.entries(body) : [...url.searchParams.entries()];
-  const criteria = new Map<string, string>([['page', '1'], ['limit', '20'], ['sort', 'isu,asc']]);
+  const criteria = new Map<string, string>([['page', '1'], ['limit', '20']]);
   for (const [key, value] of values) {
     if (value !== null && value !== undefined && String(value).trim() !== '')
       criteria.set(key, key === 'isForeigner' ? String(value).trim().toLowerCase() : String(value).trim());

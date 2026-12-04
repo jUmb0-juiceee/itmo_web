@@ -106,7 +106,7 @@ class DatabaseValidationIT {
             jdbc.update("INSERT INTO " + schema + ".students(isu,fio,student_group) VALUES (123456,'Иванов Иван Иванович','M3301')");
             UUID token = UUID.randomUUID();
             jdbc.update("INSERT INTO " + schema + ".refresh_tokens(id,user_id,token_hash,created_at,expires_at) VALUES (?,1,?,now(),now()+interval '1 day')", token, "a".repeat(64));
-            Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema).load().migrate();
+            Flyway.configure().dataSource(dataSource).schemas(schema).defaultSchema(schema).target("5").load().migrate();
             assertThat(jdbc.queryForObject("SELECT role::text FROM " + schema + ".app_users", String.class)).isEqualTo("ADMIN");
             assertThat(jdbc.queryForObject("SELECT password_hash FROM " + schema + ".app_users", String.class)).isEqualTo(hash);
             assertThat(jdbc.queryForObject("SELECT isu FROM " + schema + ".students", Integer.class)).isEqualTo(123456);

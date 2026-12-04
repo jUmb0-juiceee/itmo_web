@@ -5,14 +5,14 @@ import {toObservable, toSignal} from '@angular/core/rxjs-interop';
 import {catchError, combineLatest, EMPTY, Observable, shareReplay, tap, of, startWith, Subject, switchMap} from 'rxjs';
 import {AuthStore} from '../auth/auth.store';
 import {StudentsApi} from './students.api';
-import {Student, StudentPayload, StudentFilters, StudentPage, StudentsQuery} from './student.models';
+import {DEFAULT_STUDENT_SORT, Student, StudentPayload, StudentFilters, StudentPage, StudentsQuery} from './student.models';
 import {errorMessage} from '../api/api-error';
 
 interface ListState { loading: boolean; result: StudentPage | null; error: string }
 const emptyState: ListState = {loading: false, result: null, error: ''};
 
 function initialQuery(): StudentsQuery {
-  return {filters: {}, search: '', sort: 'isu,asc', page: 1, limit: 20};
+  return {filters: {}, search: '', sort: DEFAULT_STUDENT_SORT, page: 1, limit: 20};
 }
 
 @Injectable({providedIn: 'root'})
@@ -57,7 +57,7 @@ export class StudentsStore {
   constructor() {
     if (this.browser && typeof BroadcastChannel !== 'undefined') {
       this.channel = new BroadcastChannel('lr6-students');
-      this.channel.onmessage = () => { this.details.clear(); this.reload(); this.detailChanges.next(); };
+      this.channel.onmessage = () => this.invalidateViews();
       inject(DestroyRef).onDestroy(() => this.channel?.close());
     }
     effect(() => {
@@ -85,6 +85,11 @@ export class StudentsStore {
   setLimit(limit: number): void { this.update({limit, page: 1}); }
   setPage(page: number): void { this.update({page}); }
   reload(): void { this.seeded.set(null); this.seedKey = ''; this.reloadEvents.next(); }
+  invalidateViews(): void {
+    this.details.clear();
+    this.reload();
+    this.detailChanges.next();
+  }
   ensureList(): void { if (!this.state().result) this.reload(); }
   private syncUrl(): void {
     if (!this.browser || window.location.pathname !== '/students') return;

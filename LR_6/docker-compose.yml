@@ -28,6 +28,8 @@ services:
       IMPORT_STUDENTS_REPORT: /app/import/report.json
       RATE_LIMIT_MAX_REQUESTS: ${RATE_LIMIT_MAX_REQUESTS:-100}
       PROXY_HMAC_SECRET: ${FRONTEND_SESSION_SECRET:?Set FRONTEND_SESSION_SECRET in .env}
+      REALTIME_EVENT_URL: http://realtime:3001/internal/student-events
+      REALTIME_EVENT_SECRET: ${REALTIME_EVENT_SECRET:-${FRONTEND_SESSION_SECRET}}
       JPA_LOG_LEVEL: ${JPA_LOG_LEVEL:-WARNING}
       APP_LOG_LEVEL: ${APP_LOG_LEVEL:-INFO}
     ports:
@@ -60,6 +62,26 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  realtime:
+    build: ./realtime
+    environment:
+      JAVA_API_URL: http://backend:8080
+      REALTIME_EVENT_SECRET: ${REALTIME_EVENT_SECRET:-${FRONTEND_SESSION_SECRET}}
+      PGHOST: postgres
+      PGDATABASE: ${DB_NAME:-students_lr6}
+      PGUSER: ${DB_USER:-students_lr6}
+      PGPASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      WEBRTC_HOST: ${WEBRTC_HOST:-127.0.0.1}
+      WEBRTC_UDP_MIN: ${WEBRTC_UDP_MIN:-46100}
+      WEBRTC_UDP_MAX: ${WEBRTC_UDP_MAX:-46116}
+    ports:
+      - "127.0.0.1:${WEBRTC_UDP_MIN:-46100}-${WEBRTC_UDP_MAX:-46116}:${WEBRTC_UDP_MIN:-46100}-${WEBRTC_UDP_MAX:-46116}/udp"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/healthz').then(response => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 5s
       timeout: 3s
       retries: 10

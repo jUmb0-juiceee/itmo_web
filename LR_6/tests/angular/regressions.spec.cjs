@@ -14,6 +14,26 @@ async function seed(request,records) {
 }
 async function remove(request,ids) {const bearer=await token(request,java);for(const id of ids)await request.delete(java+'/students/'+id,{headers:{Authorization:'Bearer '+bearer}});}
 
+test('SSR and the sort control start with ascending student IDs', async ({page, request, browser, baseURL}) => {
+ const marker = 'default-sort-regression';
+ await seed(request, [{isu: 887514, notes: marker}, {isu: 887513, notes: marker}]);
+ try {
+  await login(page);
+  await expect(page.locator('#student-sort')).toHaveValue('isu,asc');
+  const context = await browser.newContext({javaScriptEnabled: false});
+  try {
+   await context.addCookies(await page.context().cookies());
+   const document = await context.newPage();
+   await document.goto(baseURL + '/students?search=' + marker);
+   await expect(document.locator('tbody tr td:first-child')).toHaveText(['887513', '887514']);
+  } finally {
+   await context.close();
+  }
+ } finally {
+  await remove(request, [887513, 887514]);
+ }
+});
+
 test('SSR clamps nonexistent pages and delegates bad scalars to the same Java parser as GET and QUERY',async({page,baseURL})=>{
  await login(page);
  let result=await page.goto('/students?page=999999');expect(result.status()).toBe(200);
@@ -51,7 +71,7 @@ test('proxy preserves HEAD, OPTIONS, Allow, Location and direct-Java cache inval
   const changed=await page.request.get(front+'/students/887501');expect((await changed.json()).notes).toBe(marker+'-changed');expect(changed.headers()['x-data-cache']).toBe('MISS');
   const listPath=baseURL+'/students?search='+marker;
   await page.request.get(listPath);
-  const shared=await page.request.get(front+'/students?search='+marker);expect(shared.headers()['x-data-cache']).toBe('HIT');
+  const shared=await page.request.get(front+'/students?sort=isu,asc&search='+marker);expect(shared.headers()['x-data-cache']).toBe('HIT');
   expect((await request.delete(java+'/students/887501',{headers:{Authorization:'Bearer '+rawToken}})).status()).toBe(204);
   const after=await Promise.all([page.request.get(front+'/students/887501'),page.request.get(front+'/students?search='+marker)]);
   expect(after[0].status()).toBe(404);expect((await after[1].json()).pagination.total).toBe(0);

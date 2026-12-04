@@ -49,6 +49,7 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.OPTIONS, "/api/**").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
+                        .requestMatchers("/api/students/export-snapshot").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, students).hasAnyRole("USER", "ADMIN")
                         .requestMatchers(HttpMethod.HEAD, students).hasAnyRole("USER", "ADMIN")
                         .requestMatchers(HttpMethod.valueOf("QUERY"), "/api/students").hasAnyRole("USER", "ADMIN")

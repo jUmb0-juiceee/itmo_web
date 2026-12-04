@@ -10,6 +10,10 @@ public class StudentEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Version
+    @Column(name = "row_version", nullable = false)
+    private long version;
+
     @Column(nullable = false, unique = true)
     private Integer isu;
 
@@ -51,6 +55,7 @@ public class StudentEntity {
     }
 
     public Long getId() { return id; }
+    public long getVersion() { return version; }
     public Integer getIsu() { return isu; }
     public String getFio() { return fio; }
     public String getGroup() { return group; }

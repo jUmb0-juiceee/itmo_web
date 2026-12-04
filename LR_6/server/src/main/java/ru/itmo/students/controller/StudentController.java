@@ -42,6 +42,11 @@ public class StudentController implements StudentApi {
     @GetMapping("/{isu}")
     public ResponseEntity<StudentResponse> get(@PathVariable int isu) { return ResponseEntity.ok(service.findByIsu(isu)); }
 
+    @GetMapping("/export-snapshot")
+    public ResponseEntity<List<StudentResponse>> exportSnapshot() {
+        return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "no-store").body(service.exportSnapshot());
+    }
+
     @Override
     @PostMapping
     public ResponseEntity<StudentResponse> post(@RequestBody StudentWriteRequest request) {

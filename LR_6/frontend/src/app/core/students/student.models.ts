@@ -1,3 +1,5 @@
+export const DEFAULT_STUDENT_SORT = 'isu,asc';
+
 export interface Student {
   isu: number;
   fio: string;

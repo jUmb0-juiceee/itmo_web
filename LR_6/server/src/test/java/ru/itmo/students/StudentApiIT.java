@@ -11,14 +11,19 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.test.context.support.WithAnonymousUser;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 import ru.itmo.students.entity.StudentEntity;
 import ru.itmo.students.repository.StudentRepository;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -35,6 +40,105 @@ class StudentApiIT {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired StudentRepository students;
+    @Autowired JdbcTemplate database;
+
+    @Test
+    void exportSnapshotReturnsAllRowsInIsuOrder() throws Exception {
+        listFixtures();
+        mvc.perform(get("/api/students/export-snapshot").param("limit", "1"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$[0].isu").value(111111))
+                .andExpect(jsonPath("$[2].isu").value(333333));
+    }
+
+    @Test
+    @WithMockUser(roles = "USER")
+    void exportSnapshotRequiresAdmin() throws Exception {
+        mvc.perform(get("/api/students/export-snapshot")).andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(roles = "USER")
+    void csvImportRequiresAdmin() throws Exception {
+        for (String action : List.of("import-preview", "import-apply")) {
+            mvc.perform(post("/api/students/" + action).contentType(MediaType.APPLICATION_JSON).content("[]"))
+                    .andExpect(status().isForbidden());
+        }
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void csvImportReportsStaleRowsAndDoesNotRepeatCommittedWrites() throws Exception {
+        var old = json.readTree(body(863701));
+        var fresh = json.readTree(body(863702));
+        var operationIds = new ArrayList<UUID>();
+        try {
+            mvc.perform(post("/api/students").contentType(MediaType.APPLICATION_JSON).content(old.toString()))
+                    .andExpect(status().isCreated());
+            String previewBody = mvc.perform(post("/api/students/import-preview").contentType(MediaType.APPLICATION_JSON)
+                            .content(json.writeValueAsString(List.of(old, fresh, json.createObjectNode()))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[0].revision").isString())
+                    .andExpect(jsonPath("$[1].revision").doesNotExist())
+                    .andExpect(jsonPath("$[2].error").isString())
+                    .andReturn().getResponse().getContentAsString();
+            String revision = json.readTree(previewBody).get(0).get("revision").asText();
+            mvc.perform(patch("/api/students/863701").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"notes\":\"manual edit\"}"))
+                    .andExpect(status().isOk());
+
+            var stale = json.createObjectNode().put("operationId", newOperationId(operationIds))
+                    .put("expectedRevision", revision);
+            stale.set("student", old);
+            var create = json.createObjectNode().put("operationId", newOperationId(operationIds));
+            create.set("student", fresh);
+            String batch = json.writeValueAsString(List.of(stale, create));
+            for (int attempt = 0; attempt < 2; attempt++) {
+                mvc.perform(post("/api/students/import-apply").contentType(MediaType.APPLICATION_JSON).content(batch))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$[0].status").value("conflict"))
+                        .andExpect(jsonPath("$[1].status").value("created"));
+            }
+            mvc.perform(get("/api/students/863701")).andExpect(jsonPath("$.notes").value("manual edit"));
+            assertThat(database.queryForObject("""
+                    SELECT count(*) FROM student_event_outbox WHERE payload->'after'->>'isu' = '863702'
+                    """, Integer.class)).isEqualTo(1);
+        } finally {
+            database.update("DELETE FROM students WHERE isu IN (863701, 863702)");
+            database.update("DELETE FROM student_event_outbox WHERE payload->'after'->>'isu' IN ('863701', '863702')");
+            for (UUID operationId : operationIds) {
+                database.update("DELETE FROM student_import_receipts WHERE operation_id = ?", operationId);
+            }
+        }
+    }
+
+    private String newOperationId(List<UUID> operationIds) {
+        UUID id = UUID.randomUUID();
+        operationIds.add(id);
+        return id.toString();
+    }
+
+    @Test
+    void committedCrudPathRecordsOnlySuccessfulChangesInOutbox() throws Exception {
+        mvc.perform(post("/api/students").contentType(MediaType.APPLICATION_JSON).content(body(123456)))
+                .andExpect(status().isCreated());
+        mvc.perform(post("/api/students").contentType(MediaType.APPLICATION_JSON).content(body(123456)))
+                .andExpect(status().isConflict());
+        mvc.perform(patch("/api/students/123456").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"isu\":654321}"))
+                .andExpect(status().isOk());
+        mvc.perform(delete("/api/students/654321")).andExpect(status().isNoContent());
+
+        assertThat(database.queryForList("""
+                SELECT payload->>'action'
+                FROM student_event_outbox
+                WHERE payload->'before'->>'isu' IN ('123456','654321')
+                   OR payload->'after'->>'isu' IN ('123456','654321')
+                ORDER BY event_id
+                """, String.class)).containsExactly("created", "updated", "deleted");
+    }
 
     @Test
     void allFieldFiltersWorkTogetherForGetAndQuery() throws Exception {

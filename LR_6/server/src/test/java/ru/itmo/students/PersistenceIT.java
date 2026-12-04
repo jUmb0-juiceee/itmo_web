@@ -42,7 +42,7 @@ class PersistenceIT {
     @Test
     void usesEclipseLinkAndAppliesTheInitialMigration() {
         assertThat(factory.unwrap(JpaEntityManagerFactory.class)).isNotNull();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("5");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("7");
         assertThat(flyway.validateWithResult().validationSuccessful).isTrue();
     }
 

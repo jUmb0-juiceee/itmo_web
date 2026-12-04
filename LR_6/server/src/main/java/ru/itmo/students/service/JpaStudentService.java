@@ -19,15 +19,18 @@ import java.util.Map;
 @Transactional(readOnly = true)
 @PreAuthorize("hasAnyRole('USER', 'ADMIN')")
 public class JpaStudentService implements StudentService {
+    private static final int EXPORT_ROW_LIMIT = 10_000;
     private final StudentRepository students;
     private final StudentMapper mapper;
     private final StudentValidator validator;
+    private final StudentEventOutbox outbox;
 
     public JpaStudentService(StudentRepository students, StudentMapper mapper,
-                             StudentValidator validator) {
+                             StudentValidator validator, StudentEventOutbox outbox) {
         this.students = students;
         this.mapper = mapper;
         this.validator = validator;
+        this.outbox = outbox;
     }
 
     @Override
@@ -53,12 +56,24 @@ public class JpaStudentService implements StudentService {
     }
 
     @Override
+    @PreAuthorize("hasRole('ADMIN')")
+    public List<StudentResponse> exportSnapshot() {
+        var snapshot = students.findAllBy(PageRequest.of(0, EXPORT_ROW_LIMIT, StudentSort.parse("isu,asc")));
+        if (snapshot.hasNext()) {
+            throw new ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "Экспорт поддерживает до 10 000 студентов");
+        }
+        return snapshot.getContent().stream().map(mapper::toResponse).toList();
+    }
+
+    @Override
     @Transactional
     @PreAuthorize("hasRole('ADMIN')")
     public StudentResponse create(StudentWriteRequest request) {
         var normalized = validator.normalize(request, false);
         ensureIsuAvailable(normalized.isu(), null);
-        return mapper.toResponse(students.saveAndFlush(mapper.toEntity(normalized)));
+        var created = mapper.toResponse(students.saveAndFlush(mapper.toEntity(normalized)));
+        outbox.append("created", null, created);
+        return created;
     }
 
     @Override
@@ -66,11 +81,14 @@ public class JpaStudentService implements StudentService {
     @PreAuthorize("hasRole('ADMIN')")
     public StudentResponse replace(int isu, StudentWriteRequest request) {
         var entity = forUpdate(isu);
+        var before = mapper.toResponse(entity);
         var normalized = validator.normalize(request, false);
         ensureIsuAvailable(normalized.isu(), entity.getIsu());
         mapper.replace(entity, normalized);
         students.flush();
-        return mapper.toResponse(entity);
+        var updated = mapper.toResponse(entity);
+        outbox.append("updated", before, updated);
+        return updated;
     }
 
     @Override
@@ -78,19 +96,25 @@ public class JpaStudentService implements StudentService {
     @PreAuthorize("hasRole('ADMIN')")
     public StudentResponse patch(int isu, StudentPatchRequest patch) {
         var entity = forUpdate(isu);
+        var before = mapper.toResponse(entity);
         var normalized = validator.normalize(mapper.merge(entity, patch), true);
         ensureIsuAvailable(normalized.isu(), entity.getIsu());
         mapper.replace(entity, normalized);
         students.flush();
-        return mapper.toResponse(entity);
+        var updated = mapper.toResponse(entity);
+        outbox.append("updated", before, updated);
+        return updated;
     }
 
     @Override
     @Transactional
     @PreAuthorize("hasRole('ADMIN')")
     public void delete(int isu) {
-        students.delete(forUpdate(isu));
+        var entity = forUpdate(isu);
+        var before = mapper.toResponse(entity);
+        students.delete(entity);
         students.flush();
+        outbox.append("deleted", before, null);
     }
 
     private StudentEntity forUpdate(int isu) { return students.findByIsuForUpdate(isu).orElseThrow(this::notFound); }
